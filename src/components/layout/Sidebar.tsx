@@ -44,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   openSecurityModal,
   gettingStartedPercent
 }) => {
-  const [optimizerOpen, setOptimizerOpen] = useState(true);
+  const [optimizerOpen, setOptimizerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const navBtnClass = (isActive: boolean) =>

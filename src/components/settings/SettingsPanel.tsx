@@ -397,16 +397,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <button
             type="button"
             disabled={busyAction !== null}
-            onClick={handleOneClickPasteGitHubAndSync}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#d3f3df] hover:bg-[#c1ebd1] text-[#14532d] text-xs font-semibold transition-colors"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            <span>1-Click Paste PAT &amp; Sync</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busyAction !== null}
             onClick={handleTestConnection}
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-50"
           >
@@ -432,6 +422,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           >
             <DownloadCloud className="w-3.5 h-3.5" />
             <span>{busyAction === 'pull' ? 'Pulling...' : 'Pull State'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={handleOneClickPasteGitHubAndSync}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#f4f6f6] border border-[#e3e7e7] text-[#3c4d52] text-xs font-medium transition-colors"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span>Paste PAT</span>
           </button>
         </div>
 
@@ -552,31 +552,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            disabled={busyAction !== null}
-            onClick={handleOneClickPasteGemini}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#dce8fb] hover:bg-[#c8dcfa] text-[#1e4f8a] text-xs font-semibold transition-colors"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            <span>1-Click Paste Key &amp; Verify</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onSaveApiKey}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-[#0fddcc]" />
-            <span>{keySaved ? 'Saved!' : 'Save Key'}</span>
+            <span>{keySaved ? 'Saved to Local Vault!' : 'Save Key'}</span>
           </button>
 
           <button
             type="button"
             disabled={busyAction !== null || !geminiKey.trim()}
             onClick={() => handleTestGemini()}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-40"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] text-xs font-medium transition-colors disabled:opacity-40"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{busyAction === 'gemini' ? 'Testing Gemini...' : 'Test Gemini Connection'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={handleOneClickPasteGemini}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#f4f6f6] border border-[#e3e7e7] text-[#3c4d52] text-xs font-medium transition-colors"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span>Paste Key</span>
           </button>
         </div>
 
@@ -601,7 +601,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div>
               <h3 className="text-sm font-bold text-[#1a3338]">1-Click Gmail OAuth &amp; Recruiter Mail Sync</h3>
               <p className="text-[#5b6b70]">
-                Connect Gmail via Google Identity Services (`gmail.readonly` + `gmail.send`) to sync recruiter replies and send directly.
+                Connect Gmail via Google Identity Services (`gmail.readonly` + `gmail.send`) using your OAuth Web Client ID.
               </p>
             </div>
           </div>
@@ -613,34 +613,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           )}
         </div>
 
-        <div className="p-3.5 rounded-xl bg-[#f4f6f6] border border-[#e3e7e7] space-y-1.5 text-[11.5px] text-[#3c4d52]">
-          <div className="font-semibold text-[#1a3338]">How to enable 1-Click Gmail Sync (Free, 60-second setup):</div>
-          <ol className="list-decimal ml-4 space-y-1">
-            <li>
-              Open{' '}
-              <a
-                href="https://console.cloud.google.com/apis/credentials"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#0f766e] font-medium hover:underline"
-              >
-                Google Cloud Credentials
-              </a>{' '}
-              → enable <strong>Gmail API</strong> → Create <strong>OAuth Client ID (Web application)</strong>.
-            </li>
-            <li>
-              Add Authorized JavaScript Origin:{' '}
-              <code className="px-1.5 py-0.5 rounded bg-white border border-[#e3e7e7] text-[#0a1217]">
-                {typeof window !== 'undefined' ? window.location.origin : 'https://bishnoinaveen.github.io'}
-              </code>
-            </li>
-            <li>Paste your OAuth Client ID below and click <strong>Connect Gmail in 1 Click</strong>.</li>
-          </ol>
-        </div>
-
         <div>
           <label htmlFor="gmail-client-id" className="text-[#5b6b70] mb-1 block font-medium">
-            Google OAuth Web Client ID
+            Google OAuth Web Client ID (Origin: {typeof window !== 'undefined' ? window.location.origin : 'https://bishnoinaveen.github.io'})
           </label>
           <input
             id="gmail-client-id"

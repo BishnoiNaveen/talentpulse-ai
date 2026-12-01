@@ -139,7 +139,7 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-12">
-      {/* Top Hero Header */}
+      {/* Top Hero Header matching exact clean layout */}
       <section className="nh-hero-gradient rounded-[28px] p-6 sm:p-10 text-center space-y-5 border border-[#e3e7e7]/60">
         <div className="max-w-2xl mx-auto space-y-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#1e4f8a]">Max Plan</span>
@@ -147,7 +147,7 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
             Reach out to recruiters directly
           </h1>
           <p className="text-[14px] text-[#5b6b70]">
-            Connect Gmail in 1 click to send directly or sync recruiter replies, plus LinkedIn (&lt;300 chars) and WhatsApp DMs.
+            85% of jobs are filled through networking. Target hiring managers directly from your own Gmail, LinkedIn Note (&lt;300 chars), or WhatsApp DM.
           </p>
         </div>
 
@@ -166,36 +166,12 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
               {c}
             </button>
           ))}
-
-          <button
-            type="button"
-            disabled={mailBusy}
-            onClick={handleOneClickGmailConnectAndSync}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1a3338] text-white font-medium hover:bg-[#244148]"
-          >
-            <Inbox className="w-3.5 h-3.5 text-[#0fddcc]" />
-            <span>
-              {mailBusy
-                ? 'Syncing Gmail...'
-                : gmailSession
-                ? `Sync Gmail (${gmailSession.emailAddress})`
-                : gmailClientId
-                ? 'Connect & Sync Gmail in 1 Click'
-                : 'Setup 1-Click Gmail Sync'}
-            </span>
-          </button>
         </div>
-
-        {mailNotice && (
-          <div className="max-w-2xl mx-auto text-xs bg-white/90 border border-[#e3e7e7] rounded-full px-4 py-1.5 text-[#1a3338]">
-            {mailNotice}
-          </div>
-        )}
       </section>
 
-      {/* Synced Recruiter Gmail Threads (if fetched) */}
+      {/* Compact Synced Threads (shown only after syncing) */}
       {syncedEmails.length > 0 && (
-        <section className="bg-white rounded-2xl border border-[#e3e7e7] p-5 space-y-3 shadow-sm">
+        <section className="bg-white rounded-2xl border border-[#e3e7e7] p-5 space-y-3">
           <div className="flex items-center justify-between text-xs">
             <h3 className="text-sm font-semibold text-[#1a3338] flex items-center gap-2">
               <Inbox className="w-4 h-4 text-[#047857]" />
@@ -206,16 +182,8 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             {syncedEmails.map((m) => (
               <div key={m.id} className="p-3 rounded-xl bg-[#f4f6f6] border border-[#e3e7e7] space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#1a3338] truncate">{m.subject}</span>
-                  {m.isReply && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#d3f3df] text-[#14532d] text-[10px] font-semibold">
-                      Reply
-                    </span>
-                  )}
-                </div>
+                <div className="font-semibold text-[#1a3338] truncate">{m.subject}</div>
                 <div className="text-[11px] text-[#5b6b70] truncate">{m.from}</div>
-                <p className="text-[11px] text-[#404040] line-clamp-2">{m.snippet}</p>
               </div>
             ))}
           </div>
@@ -333,6 +301,17 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
                 <span>{loading ? 'Writing...' : 'Generate Outreach'}</span>
               </button>
 
+              <button
+                type="button"
+                disabled={mailBusy}
+                onClick={handleOneClickGmailConnectAndSync}
+                title={gmailSession ? `Sync Gmail (${gmailSession.emailAddress})` : '1-Click Gmail Connect & Sync'}
+                className="px-3.5 py-2.5 rounded-full border border-[#e3e7e7] bg-[#f4f6f6] hover:bg-[#eaeded] text-[#1a3338] flex items-center gap-1.5 font-medium"
+              >
+                <Inbox className="w-3.5 h-3.5 text-[#0f766e]" />
+                <span>{mailBusy ? 'Syncing...' : 'Sync Mail'}</span>
+              </button>
+
               {geminiKey && (
                 <button
                   type="button"
@@ -345,6 +324,9 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
                 </button>
               )}
             </div>
+            {mailNotice && (
+              <p className="text-[11px] text-[#0f766e]">{mailNotice}</p>
+            )}
           </div>
         </div>
 
