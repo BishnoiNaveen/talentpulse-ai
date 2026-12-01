@@ -10,8 +10,8 @@ import { auditTextForAiTells } from './deAiAuditor';
 import { getCachedResult, setCachedResult } from './aiCache';
 
 export const GEMINI_MODELS = [
-  'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
   'gemini-3.1-flash-lite'
 ] as const;
 
@@ -110,6 +110,13 @@ export async function callGeminiApi(
           }
         } catch (interErr) {
           lastError = interErr instanceof Error ? interErr.message : String(interErr);
+          if (
+            lastError.includes('503') ||
+            lastError.includes('high demand') ||
+            lastError.includes('service_unavailable')
+          ) {
+            continue;
+          }
         }
       }
 
