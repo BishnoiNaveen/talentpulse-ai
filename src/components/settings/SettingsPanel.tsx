@@ -12,7 +12,11 @@ import {
   Trash2,
   ShieldCheck,
   Zap,
-  Sparkles
+  Sparkles,
+  Mail,
+  ClipboardPaste,
+  ExternalLink,
+  Inbox
 } from 'lucide-react';
 import type { CandidateProfile, JobTarget, CandidateApplication } from '../../types';
 import {
@@ -23,6 +27,12 @@ import {
 } from '../../lib/githubDatabase';
 import { testGeminiConnection, GEMINI_MODELS } from '../../lib/geminiClient';
 import { getCacheStats, clearAllAiCache, type CacheStats } from '../../lib/aiCache';
+import {
+  connectGmailOneClick,
+  syncRecruiterEmails,
+  type GmailSession,
+  type GmailSyncedMessage
+} from '../../lib/gmailSync';
 
 interface SettingsPanelProps {
   geminiKey: string;
@@ -43,6 +53,10 @@ interface SettingsPanelProps {
   }) => void;
   lastSyncedAt: string | null;
   setLastSyncedAt: (ts: string | null) => void;
+  gmailClientId: string;
+  setGmailClientId: (id: string) => void;
+  gmailSession: GmailSession | null;
+  setGmailSession: React.Dispatch<React.SetStateAction<GmailSession | null>>;
   openSecurityModal: () => void;
   onCacheCleared?: () => void;
 }
@@ -62,18 +76,27 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onHydrateFromDb,
   lastSyncedAt,
   setLastSyncedAt,
+  gmailClientId,
+  setGmailClientId,
+  gmailSession,
+  setGmailSession,
   openSecurityModal,
   onCacheCleared
 }) => {
-  const [busyAction, setBusyAction] = useState<'verify' | 'push' | 'pull' | 'gemini' | null>(null);
+  const [busyAction, setBusyAction] = useState<
+    'verify' | 'push' | 'pull' | 'gemini' | 'gmail-connect' | 'gmail-sync' | null
+  >(null);
   const [verification, setVerification] = useState<GitHubRepoVerification | null>(null);
   const [syncReceipt, setSyncReceipt] = useState<GitHubSyncReceipt | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [geminiStatus, setGeminiStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [gmailStatus, setGmailStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [gmailThreads, setGmailThreads] = useState<GmailSyncedMessage[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(GEMINI_MODELS[0]);
   const [cacheStats, setCacheStats] = useState<CacheStats>(() => getCacheStats());
 
-  const createAdapter = () => new GitHubDatabaseAdapter(githubConfig, githubPat);
+  const createAdapter = (patOverride?: string) =>
+    new GitHubDatabaseAdapter(githubConfig, patOverride ?? githubPat);
 
   const handleTestConnection = async () => {
     setBusyAction('verify');
@@ -90,6 +113,44 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       });
     } else {
       setStatusMessage({ type: 'error', text: res.error || 'Connection failed.' });
+    }
+  };
+
+  const handleOneClickPasteGitHubAndSync = async () => {
+    try {
+      const clipText = (await navigator.clipboard.readText()).trim();
+      if (!clipText) {
+        setStatusMessage({ type: 'error', text: 'Clipboard is empty. Copy your GitHub PAT first.' });
+        return;
+      }
+      setGithubPat(clipText);
+      setBusyAction('pull');
+      const adapter = createAdapter(clipText);
+      const v = await adapter.verifyConnection();
+      setVerification(v);
+      if (!v.ok) {
+        setBusyAction(null);
+        setStatusMessage({ type: 'error', text: v.error || 'Token invalid.' });
+        return;
+      }
+      const res = await adapter.pullFullSnapshot();
+      setBusyAction(null);
+      if (res.ok && res.bundle) {
+        onHydrateFromDb({
+          profile: res.bundle.profile,
+          jobs: res.bundle.jobs,
+          applications: res.bundle.applications
+        });
+        setLastSyncedAt(res.bundle.metadata?.lastSyncedAt || new Date().toISOString());
+        setStatusMessage({
+          type: 'success',
+          text: `1-Click Connected to ${v.fullName} (${v.isPrivate ? 'PRIVATE' : 'PUBLIC'}) & synced ${res.bundle.jobs.length} jobs!`
+        });
+      } else {
+        setStatusMessage({ type: 'success', text: `Connected to ${v.fullName}. Click Push State to initialize.` });
+      }
+    } catch {
+      setStatusMessage({ type: 'error', text: 'Clipboard permission blocked — paste token directly in the box below.' });
     }
   };
 
@@ -147,12 +208,68 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setStatusMessage({ type: 'success', text: 'Cleared GitHub PAT from local browser vault.' });
   };
 
-  const handleTestGemini = async () => {
+  const handleTestGemini = async (keyOverride?: string) => {
     setBusyAction('gemini');
     setGeminiStatus(null);
-    const res = await testGeminiConnection(geminiKey, selectedModel);
+    const res = await testGeminiConnection(keyOverride ?? geminiKey, selectedModel);
     setGeminiStatus({ ok: res.ok, message: res.message });
     setBusyAction(null);
+  };
+
+  const handleOneClickPasteGemini = async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        setGeminiStatus({ ok: false, message: 'Clipboard is empty. Copy your AIzaSy... key first.' });
+        return;
+      }
+      setGeminiKey(clip);
+      onSaveApiKey();
+      await handleTestGemini(clip);
+    } catch {
+      setGeminiStatus({ ok: false, message: 'Clipboard blocked — paste your API key into the field below.' });
+    }
+  };
+
+  const handleConnectGmailOneClick = async () => {
+    setBusyAction('gmail-connect');
+    setGmailStatus(null);
+    try {
+      const session = await connectGmailOneClick(gmailClientId);
+      setGmailSession(session);
+      setGmailStatus({
+        ok: true,
+        message: `Connected ${session.emailAddress} via Google OAuth2 in 1 click!`
+      });
+    } catch (err) {
+      setGmailStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Google OAuth sign-in failed.'
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSyncGmailNow = async () => {
+    if (!gmailSession) return;
+    setBusyAction('gmail-sync');
+    setGmailStatus(null);
+    try {
+      const msgs = await syncRecruiterEmails(gmailSession.accessToken, 8);
+      setGmailThreads(msgs);
+      setGmailStatus({
+        ok: true,
+        message: `Synced ${msgs.length} recent job & recruiter threads from ${gmailSession.emailAddress}.`
+      });
+    } catch (err) {
+      setGmailStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Failed to sync Gmail messages.'
+      });
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleClearCache = () => {
@@ -165,7 +282,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     <div className="max-w-3xl mx-auto space-y-6 pb-12">
       {/* 1. Private GitHub Repository Database Card */}
       <div className="bg-white border border-[#e3e7e7] rounded-2xl p-6 space-y-5 shadow-sm">
-        <div className="flex items-center justify-between pb-4 border-b border-[#eef1f1]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#eef1f1]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#e3f6ec] flex items-center justify-center">
               <Database className="w-5 h-5 text-[#047857]" />
@@ -178,7 +295,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </span>
               </h3>
               <p className="text-xs text-[#5b6b70]">
-                Persist your resume profile, job targets, and applications directly in a private GitHub repo as JSON collections.
+                Persist your resume profile, job targets, and applications directly in {githubConfig.owner}/{githubConfig.repo}.
               </p>
             </div>
           </div>
@@ -227,21 +344,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
 
         <div className="text-xs space-y-2">
-          <div className="text-[#5b6b70] flex items-center justify-between font-medium">
+          <div className="text-[#5b6b70] flex flex-wrap items-center justify-between gap-2 font-medium">
             <label htmlFor="github-pat-input" className="flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-[#047857]" />
-              GitHub Personal Access Token (Stored strictly in your browser)
+              GitHub Personal Access Token (Browser-only storage)
             </label>
-            {githubPat && (
-              <button
-                type="button"
-                onClick={handleDisconnectPat}
-                className="text-[11px] text-[#b42318] hover:underline flex items-center gap-1"
+            <div className="flex items-center gap-3">
+              <a
+                href="https://github.com/settings/tokens/new?scopes=repo&description=TalentPulse-Private-DB"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[11px] text-[#0f766e] hover:underline inline-flex items-center gap-1"
               >
-                <Trash2 className="w-3 h-3" />
-                Clear Token
-              </button>
-            )}
+                Create Token (`repo`) <ExternalLink className="w-3 h-3" />
+              </a>
+              {githubPat && (
+                <button
+                  type="button"
+                  onClick={handleDisconnectPat}
+                  className="text-[11px] text-[#b42318] hover:underline flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Clear Token
+                </button>
+              )}
+            </div>
           </div>
           <input
             id="github-pat-input"
@@ -252,9 +379,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             placeholder="github_pat_... or gho_... (repo scope)"
             className="w-full bg-[#f4f6f6]/50 border border-[#e3e7e7] rounded-lg px-3 py-2 text-[#0a1217] font-mono focus:outline-none focus:border-[#1a3338]"
           />
-          <p className="text-[11px] text-[#5b6b70]">
-            Zero tokens exist in source code. Requests go directly over HTTPS to api.github.com.
-          </p>
         </div>
 
         <div className="flex items-center justify-between pt-1">
@@ -273,11 +397,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <button
             type="button"
             disabled={busyAction !== null}
+            onClick={handleOneClickPasteGitHubAndSync}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#d3f3df] hover:bg-[#c1ebd1] text-[#14532d] text-xs font-semibold transition-colors"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span>1-Click Paste PAT &amp; Sync</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
             onClick={handleTestConnection}
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'verify' ? 'animate-spin' : ''}`} />
-            <span>Test Private Repo Connection</span>
+            <span>Test Connection</span>
           </button>
 
           <button
@@ -287,7 +421,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors disabled:opacity-40"
           >
             <UploadCloud className="w-3.5 h-3.5 text-[#0fddcc]" />
-            <span>{busyAction === 'push' ? 'Pushing...' : 'Push State to GitHub DB'}</span>
+            <span>{busyAction === 'push' ? 'Pushing...' : 'Push State'}</span>
           </button>
 
           <button
@@ -297,7 +431,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#e3f6ec] hover:bg-[#d3f3df] text-[#14532d] text-xs font-medium transition-colors disabled:opacity-40"
           >
             <DownloadCloud className="w-3.5 h-3.5" />
-            <span>{busyAction === 'pull' ? 'Pulling...' : 'Pull State from GitHub DB'}</span>
+            <span>{busyAction === 'pull' ? 'Pulling...' : 'Pull State'}</span>
           </button>
         </div>
 
@@ -354,20 +488,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
       </div>
 
-      {/* 2. Google Gemini API Settings Card */}
+      {/* 2. Google Gemini API Settings Card (@google/genai SDK) */}
       <div className="bg-white border border-[#e3e7e7] rounded-2xl p-6 space-y-4 shadow-sm">
-        <div className="flex items-center justify-between pb-3 border-b border-[#eef1f1]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#eef1f1]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#dce8fb] flex items-center justify-center">
               <Sliders className="w-5 h-5 text-[#1e4f8a]" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#1a3338]">Google Gemini API Engine</h3>
+              <h3 className="text-sm font-bold text-[#1a3338]">Google Gemini API (`@google/genai`)</h3>
               <p className="text-xs text-[#5b6b70]">
-                Powers LinkedIn/Naukri profile rewrites, Cover Letters, Interview grading, and Outreach agents.
+                Active Gemini 3.8 / 3.5 Flash SDK with response caching for LinkedIn/Naukri rewrites, Cover Letters &amp; Outreach.
               </p>
             </div>
           </div>
+
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#eef3fb] text-[#1e4f8a] text-xs font-medium hover:bg-[#dce8fb]"
+          >
+            Get Free Key <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -406,29 +549,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         </div>
 
-        <p className="text-[11px] text-[#5b6b70]">
-          Free tier keys available at{' '}
-          <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" className="text-[#0f766e] font-medium hover:underline">
-            Google AI Studio
-          </a>
-          . If left blank, deterministic local engines handle scoring, job sync, and templates cleanly.
-        </p>
-
         <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={handleOneClickPasteGemini}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#dce8fb] hover:bg-[#c8dcfa] text-[#1e4f8a] text-xs font-semibold transition-colors"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span>1-Click Paste Key &amp; Verify</span>
+          </button>
+
           <button
             type="button"
             onClick={onSaveApiKey}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-[#0fddcc]" />
-            <span>{keySaved ? 'Saved to Local Vault!' : 'Save Key'}</span>
+            <span>{keySaved ? 'Saved!' : 'Save Key'}</span>
           </button>
 
           <button
             type="button"
             disabled={busyAction !== null || !geminiKey.trim()}
-            onClick={handleTestGemini}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] text-xs font-medium transition-colors disabled:opacity-40"
+            onClick={() => handleTestGemini()}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-40"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{busyAction === 'gemini' ? 'Testing Gemini...' : 'Test Gemini Connection'}</span>
@@ -446,7 +591,123 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
       </div>
 
-      {/* 3. Response Cache & Security Card */}
+      {/* 3. 1-Click Gmail Connect & Mail Sync Card */}
+      <div className="bg-white border border-[#e3e7e7] rounded-2xl p-6 space-y-4 shadow-sm text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#eef1f1]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#f3effa] flex items-center justify-center">
+              <Mail className="w-5 h-5 text-[#5b3a99]" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-[#1a3338]">1-Click Gmail OAuth &amp; Recruiter Mail Sync</h3>
+              <p className="text-[#5b6b70]">
+                Connect Gmail via Google Identity Services (`gmail.readonly` + `gmail.send`) to sync recruiter replies and send directly.
+              </p>
+            </div>
+          </div>
+
+          {gmailSession && (
+            <span className="px-2.5 py-1 rounded-full bg-[#d3f3df] text-[#14532d] font-mono text-[11px] font-semibold">
+              {gmailSession.emailAddress}
+            </span>
+          )}
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#f4f6f6] border border-[#e3e7e7] space-y-1.5 text-[11.5px] text-[#3c4d52]">
+          <div className="font-semibold text-[#1a3338]">How to enable 1-Click Gmail Sync (Free, 60-second setup):</div>
+          <ol className="list-decimal ml-4 space-y-1">
+            <li>
+              Open{' '}
+              <a
+                href="https://console.cloud.google.com/apis/credentials"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#0f766e] font-medium hover:underline"
+              >
+                Google Cloud Credentials
+              </a>{' '}
+              → enable <strong>Gmail API</strong> → Create <strong>OAuth Client ID (Web application)</strong>.
+            </li>
+            <li>
+              Add Authorized JavaScript Origin:{' '}
+              <code className="px-1.5 py-0.5 rounded bg-white border border-[#e3e7e7] text-[#0a1217]">
+                {typeof window !== 'undefined' ? window.location.origin : 'https://bishnoinaveen.github.io'}
+              </code>
+            </li>
+            <li>Paste your OAuth Client ID below and click <strong>Connect Gmail in 1 Click</strong>.</li>
+          </ol>
+        </div>
+
+        <div>
+          <label htmlFor="gmail-client-id" className="text-[#5b6b70] mb-1 block font-medium">
+            Google OAuth Web Client ID
+          </label>
+          <input
+            id="gmail-client-id"
+            type="text"
+            value={gmailClientId}
+            onChange={(e) => setGmailClientId(e.target.value)}
+            placeholder="1234567890-abc...apps.googleusercontent.com"
+            className="w-full bg-[#f4f6f6]/50 border border-[#e3e7e7] rounded-lg px-3 py-2 text-[#0a1217] font-mono focus:outline-none focus:border-[#1a3338]"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={busyAction !== null || !gmailClientId.trim()}
+            onClick={handleConnectGmailOneClick}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white font-medium disabled:opacity-40"
+          >
+            <Mail className="w-3.5 h-3.5 text-[#0fddcc]" />
+            <span>{busyAction === 'gmail-connect' ? 'Opening Google...' : 'Connect Gmail in 1 Click'}</span>
+          </button>
+
+          {gmailSession && (
+            <>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleSyncGmailNow}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e3f6ec] hover:bg-[#d3f3df] text-[#14532d] font-medium"
+              >
+                <Inbox className="w-3.5 h-3.5" />
+                <span>{busyAction === 'gmail-sync' ? 'Syncing...' : 'Sync Recruiter Emails Now'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGmailSession(null);
+                  setGmailThreads([]);
+                  setGmailStatus({ ok: true, message: 'Disconnected Gmail session.' });
+                }}
+                className="px-3 py-2 rounded-full text-[#8a1c13] hover:bg-[#fcdcd8]"
+              >
+                Disconnect
+              </button>
+            </>
+          )}
+        </div>
+
+        {gmailStatus && (
+          <div className={`p-3 rounded-xl ${gmailStatus.ok ? 'bg-[#e3f6ec] text-[#14532d]' : 'bg-[#fcdcd8] text-[#8a1c13]'}`}>
+            {gmailStatus.message}
+          </div>
+        )}
+
+        {gmailThreads.length > 0 && (
+          <div className="space-y-2 pt-1">
+            {gmailThreads.map((t) => (
+              <div key={t.id} className="p-2.5 rounded-xl bg-[#f4f6f6] border border-[#e3e7e7]">
+                <div className="font-semibold text-[#1a3338]">{t.subject}</div>
+                <div className="text-[11px] text-[#5b6b70]">{t.from}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Response Cache & Security Card */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="bg-white border border-[#e3e7e7] rounded-2xl p-5 space-y-3 shadow-sm text-xs">
           <div className="flex items-center justify-between">
@@ -463,7 +724,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
           <p className="text-[#5b6b70]">
-            Repeated prompts & job syncs hit deterministic cache first so AI tokens are never wasted.
+            Repeated prompts &amp; job syncs hit deterministic cache first so AI tokens are never wasted.
           </p>
           <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-center">
             <div className="p-2.5 rounded-xl bg-[#f4f6f6]">
@@ -488,7 +749,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               OWASP Security Testing Gate
             </h3>
             <p className="text-[#5b6b70]">
-              Audited against OWASP WSTG v4 & Top 10:2025: zero hardcoded tokens, zero raw innerHTML/XSS sinks, zero unconsented tracking.
+              Audited against OWASP WSTG v4 &amp; Top 10:2025: zero hardcoded tokens, zero raw innerHTML/XSS sinks, zero unconsented tracking.
             </p>
           </div>
           <button

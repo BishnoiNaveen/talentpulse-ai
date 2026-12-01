@@ -35,6 +35,13 @@ import {
 import { calculateAtsScore } from './lib/atsEngine';
 import { GitHubDatabaseAdapter, type GitHubDbConfig } from './lib/githubDatabase';
 import { getCacheStats } from './lib/aiCache';
+import {
+  loadGmailClientId,
+  saveGmailClientId,
+  loadGmailSession,
+  saveGmailSession,
+  type GmailSession
+} from './lib/gmailSync';
 import type {
   CandidateProfile,
   JobTarget,
@@ -68,6 +75,8 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isAutoSyncing, setIsAutoSyncing] = useState(false);
   const [cacheSavedCalls, setCacheSavedCalls] = useState<number>(() => getCacheStats().savedApiCalls);
+  const [gmailClientId, setGmailClientId] = useState<string>(loadGmailClientId);
+  const [gmailSession, setGmailSession] = useState<GmailSession | null>(loadGmailSession);
   const isFirstRender = useRef(true);
 
   useEffect(() => {
@@ -93,6 +102,14 @@ export default function App() {
   useEffect(() => {
     saveGitHubPat(githubPat);
   }, [githubPat]);
+
+  useEffect(() => {
+    saveGmailClientId(gmailClientId);
+  }, [gmailClientId]);
+
+  useEffect(() => {
+    saveGmailSession(gmailSession);
+  }, [gmailSession]);
 
   // Periodically refresh cache telemetry indicator when switching tabs
   useEffect(() => {
@@ -369,7 +386,14 @@ export default function App() {
 
           {/* 10. RECRUITER EMAIL AGENT */}
           {activeTab === 'ai-outreach' && (
-            <ColdEmailGenerator profile={profile} geminiKey={geminiKey} />
+            <ColdEmailGenerator
+              profile={profile}
+              geminiKey={geminiKey}
+              gmailClientId={gmailClientId}
+              gmailSession={gmailSession}
+              setGmailSession={setGmailSession}
+              onOpenSettings={() => setActiveTab('settings')}
+            />
           )}
 
           {/* 11. SETTINGS */}
@@ -389,6 +413,10 @@ export default function App() {
               onHydrateFromDb={handleHydrateFromDb}
               lastSyncedAt={lastSyncedAt}
               setLastSyncedAt={setLastSyncedAt}
+              gmailClientId={gmailClientId}
+              setGmailClientId={setGmailClientId}
+              gmailSession={gmailSession}
+              setGmailSession={setGmailSession}
               openSecurityModal={() => setIsSecurityModalOpen(true)}
               onCacheCleared={() => setCacheSavedCalls(0)}
             />

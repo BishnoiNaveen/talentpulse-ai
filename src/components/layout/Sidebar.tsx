@@ -32,8 +32,8 @@ export const NextHireLogoMark: React.FC = () => (
       <rect x="2" y="26" width="54" height="9" rx="2.5" fill="#0a3b42" opacity="0.92" />
       <rect x="22" y="38" width="54" height="9" rx="2.5" fill="#0a3b42" />
     </svg>
-    <span className="text-[19px] font-serif font-semibold tracking-[0.04em] text-[#0a3b42]">
-      NEXTHIRE
+    <span className="text-[18px] font-serif font-semibold tracking-[0.04em] text-[#0a3b42]">
+      TALENTPULSE
     </span>
   </div>
 );

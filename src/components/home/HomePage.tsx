@@ -54,7 +54,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
     setLoading(true);
     const res = await callGeminiApi(
-      `Candidate: ${profile.fullName} (${profile.headline}). Question: "${q}". Recommend the exact NextHire tool (Resume Builder, Naukri Suggestions, LinkedIn Suggestions, Job Tracker, Cover Letter, Auto Apply, AI Interview Coach, or Recruiter Email Agent) and give 2-3 actionable steps based strictly on their profile.`,
+      `Candidate: ${profile.fullName} (${profile.headline}). Question: "${q}". Recommend the exact TalentPulse tool (Resume Builder, Naukri Suggestions, LinkedIn Suggestions, Job Tracker, Cover Letter, Auto Apply, AI Interview Coach, or Recruiter Email Agent) and give 2-3 actionable steps based strictly on their profile.`,
       {
         namespace: 'home_assistant',
         apiKey: geminiKey,
@@ -78,7 +78,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             What's your biggest job search challenge?
           </h1>
           <p className="text-[14px] sm:text-[15px] text-[#5b6b70] leading-relaxed">
-            Type a job title to see openings, or tell me where you're stuck and I'll point you to the right NextHire tool.
+            Type a job title to see openings, or tell me where you're stuck and I'll point you to the right TalentPulse tool.
           </p>
         </div>
 

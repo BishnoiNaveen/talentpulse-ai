@@ -8,7 +8,7 @@ export const INITIAL_CANDIDATE_PROFILE: CandidateProfile = {
   email: '0029bishnoinaveen@gmail.com',
   phone: '+91 9478334329',
   linkedin: 'https://www.linkedin.com/in/naveen-bishnoi-b1695430b/',
-  github: 'https://github.com/0029bishnoinaveen',
+  github: 'https://github.com/BishnoiNaveen',
   summary: 'Automation engineer with hands-on production experience designing backend workflows, SQL database pipelines, and telematics systems at KRONE Agriculture India. Proficient in Python, REST APIs, and automated cloud services. Holds IBM Python for Data Science and Deloitte Data Analytics certifications.',
   skills: {
     languages: ['Python', 'SQL', 'C99', 'JavaScript', 'TypeScript'],
@@ -275,7 +275,7 @@ export const INITIAL_SAVED_ANSWERS: SavedScreeningAnswer[] = [
     id: 'sa-3',
     category: 'Links',
     question: 'GitHub Portfolio URL',
-    answer: 'https://github.com/0029bishnoinaveen'
+    answer: 'https://github.com/BishnoiNaveen'
   },
   {
     id: 'sa-4',

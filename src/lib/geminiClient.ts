@@ -1,17 +1,18 @@
 /**
- * Google Gemini API Client with Deterministic Caching & Verified Model Cascade
- * Uses active Gemini 3.8/3.6 Flash REST endpoints (per official Gemini API docs),
- * caches responses for repeated inputs (forceRegenerate=false by default),
- * and enforces WP:AISIGNS plain human prose without inventing facts.
+ * Official Google Gemini API Client (@google/genai SDK >= 2.29.1)
+ * Implements Interactions API + models.generateContent fallback,
+ * deterministic response caching (aiCache), and active model cascade
+ * (gemini-3.8-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite).
  */
 
+import { GoogleGenAI } from '@google/genai';
 import { auditTextForAiTells } from './deAiAuditor';
 import { getCachedResult, setCachedResult } from './aiCache';
 
 export const GEMINI_MODELS = [
   'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3-flash-preview'
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite'
 ] as const;
 
 export interface GeminiCallOptions {
@@ -46,7 +47,9 @@ export async function callGeminiApi(
 ): Promise<GeminiResponse> {
   const start = performance.now();
   const namespace = options.namespace || 'general';
-  const fingerprint = options.cacheKey || `${options.model || 'auto'}::${options.systemInstruction || ''}::${prompt}`;
+  const fingerprint =
+    options.cacheKey ||
+    `${options.model || 'auto'}::${options.systemInstruction || ''}::${prompt}`;
 
   // 1. Check Response Cache first unless forceRegenerate is explicitly requested
   if (!options.forceRegenerate) {
@@ -73,8 +76,9 @@ export async function callGeminiApi(
     ? `${DEFAULT_HUMAN_SYSTEM_RULE}\n\n${options.systemInstruction}`
     : DEFAULT_HUMAN_SYSTEM_RULE;
 
-  // 2. Call Live Gemini REST API when key is configured
+  // 2. Call Live Gemini API via official @google/genai SDK
   if (activeKey) {
+    const ai = new GoogleGenAI({ apiKey: activeKey });
     const candidateModels = options.model
       ? [options.model, ...GEMINI_MODELS.filter((m) => m !== options.model)]
       : [...GEMINI_MODELS];
@@ -82,56 +86,67 @@ export async function callGeminiApi(
     let lastError = '';
 
     for (const modelId of candidateModels) {
-      try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': activeKey
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemText }] },
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: options.temperature ?? 0.25,
-              maxOutputTokens: 2048,
-              ...(options.jsonMode ? { responseMimeType: 'application/json' } : {})
-            }
-          })
-        });
-
-        if (response.ok) {
-          const data = (await response.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const outputText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (outputText) {
+      // Primary: Official Interactions API (gemini-api-dev/SKILL.md)
+      if (!options.jsonMode) {
+        try {
+          const interaction = await ai.interactions.create({
+            model: modelId,
+            input: `${systemText}\n\n${prompt}`
+          });
+          const outText = (interaction as { output_text?: string | null })?.output_text?.trim();
+          if (outText) {
             setCachedResult(namespace, fingerprint, {
-              text: outputText,
-              modelUsed: modelId,
+              text: outText,
+              modelUsed: `${modelId} (interactions)`,
               isLiveAi: true
             });
             return {
-              text: outputText,
+              text: outText,
               fromCache: false,
               isLiveAi: true,
-              modelUsed: modelId,
+              modelUsed: `${modelId} (interactions)`,
               latencyMs: Math.round(performance.now() - start)
             };
           }
-        } else {
-          const errPayload = await response.json().catch(() => ({}));
-          lastError =
-            (errPayload as { error?: { message?: string } }).error?.message ||
-            `HTTP ${response.status} from ${modelId}`;
-          // Auth error fails fast without trying other models
-          if (response.status === 400 || response.status === 401 || response.status === 403) {
-            break;
+        } catch (interErr) {
+          lastError = interErr instanceof Error ? interErr.message : String(interErr);
+        }
+      }
+
+      // Structured / JSON & resilient generateContent via official @google/genai SDK
+      try {
+        const res = await ai.models.generateContent({
+          model: modelId,
+          contents: prompt,
+          config: {
+            systemInstruction: systemText,
+            temperature: options.temperature ?? 0.25,
+            maxOutputTokens: 2048,
+            ...(options.jsonMode ? { responseMimeType: 'application/json' } : {})
           }
+        });
+
+        const outputText = res.text?.trim();
+        if (outputText) {
+          setCachedResult(namespace, fingerprint, {
+            text: outputText,
+            modelUsed: modelId,
+            isLiveAi: true
+          });
+          return {
+            text: outputText,
+            fromCache: false,
+            isLiveAi: true,
+            modelUsed: modelId,
+            latencyMs: Math.round(performance.now() - start)
+          };
         }
       } catch (err) {
-        lastError = err instanceof Error ? err.message : 'Network error reaching Gemini API';
+        const msg = err instanceof Error ? err.message : 'Gemini SDK call failed';
+        lastError = msg;
+        if (msg.includes('API_KEY_INVALID') || msg.includes('401') || msg.includes('403')) {
+          break;
+        }
       }
     }
 
@@ -145,7 +160,7 @@ export async function callGeminiApi(
     };
   }
 
-  // 3. No API Key: Deterministic local audit/analysis (no fake AI claim)
+  // 3. No API Key: Honest deterministic local engine
   const deAiCheck = auditTextForAiTells(prompt);
   const localSummary = `Local Deterministic Engine (No Gemini API key configured): Human score ${deAiCheck.score}%. ${
     deAiCheck.flags.length === 0
@@ -190,7 +205,7 @@ export async function testGeminiConnection(
     modelUsed: res.modelUsed,
     latencyMs: Math.round(performance.now() - start),
     message: res.isLiveAi
-      ? `Connected to ${res.modelUsed} (${res.latencyMs}ms): "${res.text}"`
+      ? `Connected via @google/genai (${res.modelUsed}, ${res.latencyMs}ms): "${res.text}"`
       : res.error || 'Could not reach Gemini API.'
   };
 }
