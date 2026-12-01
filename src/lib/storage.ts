@@ -146,7 +146,13 @@ export function loadProfile(): CandidateProfile {
   if (typeof window === 'undefined') return INITIAL_CANDIDATE_PROFILE;
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_CANDIDATE_PROFILE;
+    if (!raw) return INITIAL_CANDIDATE_PROFILE;
+    const parsed = JSON.parse(raw) as CandidateProfile;
+    if (parsed.github === 'https://github.com/0029bishnoinaveen') {
+      parsed.github = 'https://github.com/BishnoiNaveen';
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(parsed));
+    }
+    return parsed;
   } catch {
     return INITIAL_CANDIDATE_PROFILE;
   }
