@@ -1,16 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
+import { HomePage } from './components/home/HomePage';
 import { ResumePreview } from './components/resume/ResumePreview';
 import { ResumeBuilder } from './components/resume/ResumeBuilder';
 import { AtsScoreCard } from './components/resume/AtsScoreCard';
 import { DeAiAuditor } from './components/resume/DeAiAuditor';
-import { ColdEmailGenerator } from './components/outreach/ColdEmailGenerator';
-import { MockInterviewCoach } from './components/interview/MockInterviewCoach';
+import { ProfilePage } from './components/profile/ProfilePage';
+import { PortalOptimizerPage } from './components/optimizer/PortalOptimizerPage';
 import { ApplicationCrm } from './components/tracker/ApplicationCrm';
-import { RecruiterPortal } from './components/recruiter/RecruiterPortal';
-import { SecurityAuditModal } from './components/security/SecurityAuditModal';
+import { CoverLetterPage } from './components/coverletter/CoverLetterPage';
+import { AutoApplyPage } from './components/autoapply/AutoApplyPage';
+import { MockInterviewCoach } from './components/interview/MockInterviewCoach';
+import { ColdEmailGenerator } from './components/outreach/ColdEmailGenerator';
 import { SettingsPanel } from './components/settings/SettingsPanel';
+import { SecurityAuditModal } from './components/security/SecurityAuditModal';
 
 import {
   loadProfile,
@@ -24,23 +28,36 @@ import {
   loadGitHubDbConfig,
   saveGitHubDbConfig,
   loadGitHubPat,
-  saveGitHubPat
+  saveGitHubPat,
+  loadSavedAnswers,
+  saveSavedAnswers
 } from './lib/storage';
 import { calculateAtsScore } from './lib/atsEngine';
 import { GitHubDatabaseAdapter, type GitHubDbConfig } from './lib/githubDatabase';
-import type { CandidateProfile, JobTarget, CandidateApplication } from './types';
-import { Sparkles } from 'lucide-react';
+import { getCacheStats } from './lib/aiCache';
+import type {
+  CandidateProfile,
+  JobTarget,
+  CandidateApplication,
+  SavedScreeningAnswer,
+  ResumeTemplateId
+} from './types';
 
 export default function App() {
   const [profile, setProfile] = useState<CandidateProfile>(loadProfile);
   const [jobs, setJobs] = useState<JobTarget[]>(loadJobs);
   const [applications, setApplications] = useState<CandidateApplication[]>(loadApplications);
-  const [activeTab, setActiveTab] = useState<string>('resume');
-  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+  const [savedAnswers, setSavedAnswers] = useState<SavedScreeningAnswer[]>(loadSavedAnswers);
 
-  // Job Description for Live Tailoring
+  const [activeTab, setActiveTab] = useState<string>('home');
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+  const [autoApplySearchQuery, setAutoApplySearchQuery] = useState('');
+
+  // Resume Builder Template Selector & Target JD
+  const [templateCategory, setTemplateCategory] = useState<'All' | 'Student' | 'Professional' | 'Executive'>('All');
+  const [selectedTemplate, setSelectedTemplate] = useState<ResumeTemplateId>('classic-ats');
   const [targetJd, setTargetJd] = useState<string>(
-    'Seeking Data Analyst / Python Automation Engineer. Requires hands-on experience with Python, SQL (PostgreSQL), REST APIs, telematics data pipelines, and analytics reporting. Experience with Cloudflare Workers or cloud automation is a plus.'
+    'Seeking Data Analyst / Python Automation Engineer. Requires hands-on experience with Python, SQL (PostgreSQL), REST APIs, telematics data pipelines, and analytics reporting.'
   );
 
   const [geminiKey, setGeminiKey] = useState<string>(loadApiKey);
@@ -50,9 +67,9 @@ export default function App() {
   const [githubPat, setGithubPat] = useState<string>(loadGitHubPat);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isAutoSyncing, setIsAutoSyncing] = useState(false);
+  const [cacheSavedCalls, setCacheSavedCalls] = useState<number>(() => getCacheStats().savedApiCalls);
   const isFirstRender = useRef(true);
 
-  // Auto-save changes to localStorage
   useEffect(() => {
     saveProfile(profile);
   }, [profile]);
@@ -66,12 +83,21 @@ export default function App() {
   }, [applications]);
 
   useEffect(() => {
+    saveSavedAnswers(savedAnswers);
+  }, [savedAnswers]);
+
+  useEffect(() => {
     saveGitHubDbConfig(githubConfig);
   }, [githubConfig]);
 
   useEffect(() => {
     saveGitHubPat(githubPat);
   }, [githubPat]);
+
+  // Periodically refresh cache telemetry indicator when switching tabs
+  useEffect(() => {
+    setCacheSavedCalls(getCacheStats().savedApiCalls);
+  }, [activeTab]);
 
   // Debounced auto-sync to Private GitHub Repo when enabled
   useEffect(() => {
@@ -96,21 +122,16 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [profile, jobs, applications, githubConfig, githubPat]);
 
-  // Compute live ATS score
   const atsScore = calculateAtsScore(profile, targetJd);
-
-  const handlePrintResume = () => {
-    window.print();
-  };
 
   const handleAutoFixDeAi = (phrase: string, replacement: string) => {
     const regex = new RegExp(`\\b${phrase}\\b`, 'gi');
-    setProfile(prev => ({
+    setProfile((prev) => ({
       ...prev,
       summary: prev.summary.replace(regex, replacement),
-      experience: prev.experience.map(e => ({
+      experience: prev.experience.map((e) => ({
         ...e,
-        bullets: e.bullets.map(b => b.replace(regex, replacement))
+        bullets: e.bullets.map((b) => b.replace(regex, replacement))
       }))
     }));
   };
@@ -137,92 +158,221 @@ export default function App() {
     ? 'github-connected'
     : 'local';
 
+  // Calculate dynamic Getting Started percentage (4 milestones = 100%)
+  const gettingStartedChecks = [
+    Boolean(profile.fullName && profile.experience.length > 0),
+    jobs.length > 0,
+    Boolean(geminiKey.trim()),
+    Boolean(githubPat.trim())
+  ];
+  const gettingStartedPercent = Math.round(
+    (gettingStartedChecks.filter(Boolean).length / gettingStartedChecks.length) * 100
+  );
+
+  const resumeTemplates: Array<{
+    id: ResumeTemplateId;
+    name: string;
+    category: 'Student' | 'Professional' | 'Executive';
+    desc: string;
+  }> = [
+    { id: 'classic-ats', name: 'Classic Single-Column ATS', category: 'Professional', desc: 'Clean single-column parser-safe layout' },
+    { id: 'compact-pro', name: 'Professional Compact', category: 'Professional', desc: 'Compact single-column with dense spacing' },
+    { id: 'modern-grad', name: 'Student Fresher', category: 'Student', desc: 'Single-column with emerald accent bar' },
+    { id: 'executive-corporate', name: 'Executive Corporate', category: 'Executive', desc: 'Double-rule dividers for leadership roles' }
+  ];
+
+  const visibleTemplates =
+    templateCategory === 'All'
+      ? resumeTemplates
+      : resumeTemplates.filter((t) => t.category === templateCategory);
+
   return (
-    <div className="flex h-screen overflow-hidden bg-[#07090E] text-slate-100 font-sans">
-      {/* Sidebar Navigation */}
+    <div className="flex h-screen overflow-hidden bg-white text-[#404040] font-sans">
+      {/* NextHire Left Sidebar */}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         openSecurityModal={() => setIsSecurityModalOpen(true)}
+        gettingStartedPercent={gettingStartedPercent}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
+      {/* Right Main Surface */}
+      <div className="flex-1 flex flex-col h-full overflow-hidden bg-white">
         <Header
           profile={profile}
           activeTab={activeTab}
-          onPrintResume={handlePrintResume}
+          onPrintResume={() => window.print()}
           dbStatus={dbStatus}
-          onOpenDbSettings={() => setActiveTab('settings')}
+          geminiReady={Boolean(geminiKey.trim())}
+          cacheSavedCalls={cacheSavedCalls}
+          onNavigate={setActiveTab}
         />
 
-        <main className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* TAB 1: ATS Resume Architect */}
+        <main className="flex-1 overflow-y-auto px-6 py-6 bg-white">
+          {/* 1. HOME */}
+          {activeTab === 'home' && (
+            <HomePage
+              profile={profile}
+              geminiKey={geminiKey}
+              onNavigate={setActiveTab}
+              onSearchJobs={(query) => {
+                setAutoApplySearchQuery(query);
+                setActiveTab('auto-apply');
+              }}
+            />
+          )}
+
+          {/* 2. RESUME BUILDER */}
           {activeTab === 'resume' && (
-            <div className="space-y-6">
-              <div className="no-print">
+            <div className="max-w-7xl mx-auto space-y-6 pb-12">
+              {/* NextHire /resume/builder Hero */}
+              <section className="nh-hero-gradient rounded-[28px] p-6 sm:p-10 text-center space-y-4 border border-[#e3e7e7]/60 no-print">
+                <h1 className="text-[30px] sm:text-[40px] font-semibold tracking-[-0.03em] text-[#1a3338]">
+                  A resume that gets read
+                </h1>
+                <p className="text-[14.5px] text-[#5b6b70] max-w-xl mx-auto">
+                  Pick a template, tailor bullets with Gemini AI, check your deterministic score ring, and download a clean ATS PDF. Free to use.
+                </p>
+
+                {/* Template Category Tabs matching NextHire */}
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  {(['All', 'Student', 'Professional', 'Executive'] as const).map((cat) => (
+                    <button
+                      type="button"
+                      key={cat}
+                      onClick={() => setTemplateCategory(cat)}
+                      className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                        templateCategory === cat
+                          ? 'bg-[#1a3338] text-white'
+                          : 'bg-white border border-[#e3e7e7] text-[#3c4d52] hover:bg-[#f4f6f6]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Template Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 text-left max-w-4xl mx-auto">
+                  {visibleTemplates.map((tpl) => (
+                    <button
+                      type="button"
+                      key={tpl.id}
+                      onClick={() => setSelectedTemplate(tpl.id)}
+                      className={`p-3.5 rounded-2xl border transition-all ${
+                        selectedTemplate === tpl.id
+                          ? 'bg-white border-2 border-[#059669] shadow-sm'
+                          : 'bg-white/80 border-[#e3e7e7] hover:bg-white'
+                      }`}
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0f766e]">
+                        {tpl.category}
+                      </span>
+                      <div className="text-xs font-semibold text-[#1a3338] mt-0.5">{tpl.name}</div>
+                      <div className="text-[11px] text-[#5b6b70] mt-0.5">{tpl.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* Target JD Box + ATS Score */}
+              <div className="no-print space-y-5">
+                <div className="bg-white border border-[#e3e7e7] rounded-2xl p-4 space-y-2 shadow-sm">
+                  <label htmlFor="target-jd-box" className="text-xs font-semibold text-[#1a3338] block">
+                    Target Job Description (Live Keyword Matching)
+                  </label>
+                  <textarea
+                    id="target-jd-box"
+                    rows={2}
+                    value={targetJd}
+                    onChange={(e) => setTargetJd(e.target.value)}
+                    placeholder="Paste Target Job Description here..."
+                    className="w-full rounded-xl border border-[#e3e7e7] bg-[#f4f6f6]/40 p-2.5 text-xs text-[#0a1217] focus:outline-none focus:border-[#1a3338]"
+                  />
+                </div>
                 <AtsScoreCard score={atsScore} />
               </div>
 
+              {/* Editor + Live Document Preview */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
                 <div className="xl:col-span-5 no-print space-y-6">
-                  <ResumeBuilder profile={profile} setProfile={setProfile} />
+                  <ResumeBuilder
+                    profile={profile}
+                    setProfile={setProfile}
+                    targetJd={targetJd}
+                    geminiKey={geminiKey}
+                  />
                   <DeAiAuditor score={atsScore} onAutoFix={handleAutoFixDeAi} />
                 </div>
 
                 <div className="xl:col-span-7">
                   <div className="flex items-center justify-between mb-3 no-print">
-                    <span className="text-xs font-semibold text-white">Live 100% Single-Column ATS Document</span>
-                    <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">
-                      Zero Multi-Column Fluff
+                    <span className="text-xs font-semibold text-[#1a3338]">Live ATS Single-Column Document</span>
+                    <span className="text-[11px] font-mono text-[#14532d] bg-[#e3f6ec] px-2.5 py-0.5 rounded-full">
+                      Export-Safe Layout
                     </span>
                   </div>
-                  <ResumePreview profile={profile} />
+                  <ResumePreview profile={profile} templateId={selectedTemplate} />
                 </div>
               </div>
             </div>
           )}
 
-          {/* TAB 2: JD Match & ATS Scorer */}
-          {activeTab === 'tailor' && (
-            <div className="space-y-6">
-              <div className="bg-[#0B0F19] border border-white/5 rounded-xl p-5 space-y-3">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-400" />
-                  <span>Target Job Description Ingestion</span>
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Paste the exact Job Description from LinkedIn, Naukri, or corporate portals to compute real-time keyword alignment.
-                </p>
-                <textarea
-                  rows={4}
-                  value={targetJd}
-                  onChange={(e) => setTargetJd(e.target.value)}
-                  placeholder="Paste Job Description here..."
-                  className="w-full bg-[#07090E] border border-white/10 rounded-lg p-3 text-xs text-white focus:outline-none focus:border-emerald-500/50 leading-relaxed font-sans"
-                />
-              </div>
-
-              <AtsScoreCard score={atsScore} />
-              <DeAiAuditor score={atsScore} onAutoFix={handleAutoFixDeAi} />
-            </div>
+          {/* 3. PROFILE */}
+          {activeTab === 'profile' && (
+            <ProfilePage profile={profile} setProfile={setProfile} onNavigate={setActiveTab} />
           )}
 
-          {/* TAB 3: Recruiter Outreach */}
-          {activeTab === 'outreach' && <ColdEmailGenerator profile={profile} />}
+          {/* 4. NAUKRI SUGGESTIONS */}
+          {activeTab === 'naukri' && (
+            <PortalOptimizerPage
+              portal="naukri"
+              profile={profile}
+              setProfile={setProfile}
+              geminiKey={geminiKey}
+            />
+          )}
 
-          {/* TAB 4: STAR Interview Coach */}
-          {activeTab === 'interview' && <MockInterviewCoach />}
+          {/* 5. LINKEDIN SUGGESTIONS */}
+          {activeTab === 'linkedin' && (
+            <PortalOptimizerPage
+              portal="linkedin"
+              profile={profile}
+              setProfile={setProfile}
+              geminiKey={geminiKey}
+            />
+          )}
 
-          {/* TAB 5: Job Pipeline CRM */}
+          {/* 6. JOB TRACKER */}
           {activeTab === 'tracker' && <ApplicationCrm jobs={jobs} setJobs={setJobs} />}
 
-          {/* TAB 6: Recruiter Screening Portal */}
-          {activeTab === 'recruiter' && (
-            <RecruiterPortal applications={applications} setApplications={setApplications} />
+          {/* 7. COVER LETTER */}
+          {activeTab === 'cover-letter' && (
+            <CoverLetterPage profile={profile} geminiKey={geminiKey} />
           )}
 
-          {/* TAB 7: AI Engine & Private GitHub DB Settings */}
+          {/* 8. AUTO APPLY */}
+          {activeTab === 'auto-apply' && (
+            <AutoApplyPage
+              initialQuery={autoApplySearchQuery}
+              jobs={jobs}
+              setJobs={setJobs}
+              savedAnswers={savedAnswers}
+              setSavedAnswers={setSavedAnswers}
+            />
+          )}
+
+          {/* 9. AI INTERVIEW COACH */}
+          {activeTab === 'ai-interview-coach' && (
+            <MockInterviewCoach geminiKey={geminiKey} />
+          )}
+
+          {/* 10. RECRUITER EMAIL AGENT */}
+          {activeTab === 'ai-outreach' && (
+            <ColdEmailGenerator profile={profile} geminiKey={geminiKey} />
+          )}
+
+          {/* 11. SETTINGS */}
           {activeTab === 'settings' && (
             <SettingsPanel
               geminiKey={geminiKey}
@@ -239,6 +389,8 @@ export default function App() {
               onHydrateFromDb={handleHydrateFromDb}
               lastSyncedAt={lastSyncedAt}
               setLastSyncedAt={setLastSyncedAt}
+              openSecurityModal={() => setIsSecurityModalOpen(true)}
+              onCacheCleared={() => setCacheSavedCalls(0)}
             />
           )}
         </main>

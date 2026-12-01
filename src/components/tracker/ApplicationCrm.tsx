@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Briefcase, Plus, ExternalLink, Calendar, MapPin, Building, Trash2, CheckCircle2 } from 'lucide-react';
+import { Briefcase, Plus, Trash2, ExternalLink } from 'lucide-react';
 import type { JobTarget } from '../../types';
 
 interface ApplicationCrmProps {
@@ -7,141 +7,154 @@ interface ApplicationCrmProps {
   setJobs: React.Dispatch<React.SetStateAction<JobTarget[]>>;
 }
 
+const KANBAN_COLUMNS: Array<{
+  title: string;
+  statuses: JobTarget['status'][];
+  badgeBg: string;
+  badgeText: string;
+}> = [
+  { title: 'Bookmarked', statuses: ['Identified', 'Tailored'], badgeBg: 'bg-[#eef1f1]', badgeText: 'text-[#3c4d52]' },
+  { title: 'Applied', statuses: ['Applied', 'Outreach Sent'], badgeBg: 'bg-[#dce8fb]', badgeText: 'text-[#1e4f8a]' },
+  { title: 'Interviewing', statuses: ['Interviewing'], badgeBg: 'bg-[#fde8b8]', badgeText: 'text-[#6b4309]' },
+  { title: 'Accepted / Offered', statuses: ['Offered'], badgeBg: 'bg-[#d3f3df]', badgeText: 'text-[#14532d]' }
+];
+
 export const ApplicationCrm: React.FC<ApplicationCrmProps> = ({ jobs, setJobs }) => {
-  const [filter, setFilter] = useState<string>('All');
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newCompany, setNewCompany] = useState('');
   const [newLocation, setNewLocation] = useState('Remote, India');
-  const [newChannel, setNewChannel] = useState<'LinkedIn Easy Apply' | 'Company Portal' | 'Email Outreach' | 'WhatsApp Recruiter'>('LinkedIn Easy Apply');
-
-  const filteredJobs = filter === 'All' 
-    ? jobs 
-    : jobs.filter(j => j.status === filter);
+  const [newChannel, setNewChannel] = useState<JobTarget['channel']>('LinkedIn Easy Apply');
+  const [newContactName, setNewContactName] = useState('');
 
   const handleAddJob = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle || !newCompany) return;
+    if (!newTitle.trim() || !newCompany.trim()) return;
 
-    const newJob: JobTarget = {
+    const job: JobTarget = {
       id: `job-${Date.now()}`,
-      title: newTitle,
-      company: newCompany,
-      location: newLocation,
-      description: 'Role tracked via TalentPulse CRM.',
+      title: newTitle.trim(),
+      company: newCompany.trim(),
+      location: newLocation.trim() || 'India',
+      description: '',
       channel: newChannel,
+      contactName: newContactName.trim() || undefined,
       status: 'Identified',
       dateAdded: new Date().toISOString().split('T')[0],
       dateUpdated: new Date().toISOString().split('T')[0]
     };
 
-    setJobs(prev => [newJob, ...prev]);
+    setJobs((prev) => [job, ...prev]);
     setNewTitle('');
     setNewCompany('');
+    setNewContactName('');
     setIsAdding(false);
   };
 
-  const updateStatus = (id: string, status: JobTarget['status']) => {
-    setJobs(prev => prev.map(j => j.id === id ? { ...j, status, dateUpdated: new Date().toISOString().split('T')[0] } : j));
+  const handleUpdateStatus = (id: string, status: JobTarget['status']) => {
+    setJobs((prev) =>
+      prev.map((j) => (j.id === id ? { ...j, status, dateUpdated: new Date().toISOString().split('T')[0] } : j))
+    );
   };
 
-  const deleteJob = (id: string) => {
-    setJobs(prev => prev.filter(j => j.id !== id));
-  };
-
-  const getStatusBadge = (status: JobTarget['status']) => {
-    switch (status) {
-      case 'Applied': return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
-      case 'Outreach Sent': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-      case 'Interviewing': return 'bg-purple-500/10 text-purple-400 border-purple-500/20';
-      case 'Offered': return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-      default: return 'bg-white/5 text-slate-400 border-white/10';
-    }
+  const handleDelete = (id: string) => {
+    setJobs((prev) => prev.filter((j) => j.id !== id));
   };
 
   return (
-    <div className="bg-[#0B0F19] border border-white/5 rounded-xl p-5 space-y-5">
-      {/* Top Bar: Stats & Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/5">
-        <div>
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-emerald-400" />
-            <span>Job Pipeline & Outreach CRM</span>
-          </h3>
-          <p className="text-xs text-slate-400">
-            Track applications, direct recruiter connections, and interview status.
+    <div className="max-w-6xl mx-auto space-y-8 pb-12">
+      {/* NextHire /tracker Header */}
+      <section className="nh-hero-gradient rounded-[28px] p-6 sm:p-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[#e3e7e7]/60">
+        <div className="space-y-1.5">
+          <h1 className="text-[28px] sm:text-[36px] font-semibold tracking-[-0.03em] text-[#1a3338]">
+            Every application, in one place
+          </h1>
+          <p className="text-[14px] text-[#5b6b70]">
+            Bookmark the jobs you like, move each one along as you apply and interview, and sync straight to your Private GitHub DB.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => setIsAdding(!isAdding)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-semibold text-xs hover:bg-emerald-400 transition-all shadow-md shadow-emerald-500/20"
+          className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium shrink-0 self-start sm:self-center transition-colors"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-4 h-4" />
           <span>Add Opportunity</span>
         </button>
-      </div>
+      </section>
 
-      {/* Add Form Modal */}
       {isAdding && (
-        <form onSubmit={handleAddJob} className="p-4 bg-white/[0.02] border border-white/10 rounded-xl space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+        <form onSubmit={handleAddJob} className="bg-white rounded-2xl border border-[#e3e7e7] p-5 space-y-4 shadow-sm">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
             <div>
-              <label className="text-slate-400 block mb-1">Target Role</label>
+              <label className="text-[#5b6b70] font-medium block mb-1">Target Role</label>
               <input
                 type="text"
                 required
-                placeholder="Data Analyst"
                 value={newTitle}
-                onChange={e => setNewTitle(e.target.value)}
-                className="w-full bg-[#07090E] border border-white/10 rounded px-2.5 py-1.5 text-white"
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Data Analyst"
+                className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-2 text-[#0a1217]"
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Company</label>
+              <label className="text-[#5b6b70] font-medium block mb-1">Company</label>
               <input
                 type="text"
                 required
-                placeholder="Google / Stripe"
                 value={newCompany}
-                onChange={e => setNewCompany(e.target.value)}
-                className="w-full bg-[#07090E] border border-white/10 rounded px-2.5 py-1.5 text-white"
+                onChange={(e) => setNewCompany(e.target.value)}
+                placeholder="Razorpay / Stripe"
+                className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-2 text-[#0a1217]"
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Location</label>
+              <label className="text-[#5b6b70] font-medium block mb-1">Location</label>
               <input
                 type="text"
                 value={newLocation}
-                onChange={e => setNewLocation(e.target.value)}
-                className="w-full bg-[#07090E] border border-white/10 rounded px-2.5 py-1.5 text-white"
+                onChange={(e) => setNewLocation(e.target.value)}
+                className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-2 text-[#0a1217]"
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Channel</label>
+              <label className="text-[#5b6b70] font-medium block mb-1">Recruiter Contact</label>
+              <input
+                type="text"
+                value={newContactName}
+                onChange={(e) => setNewContactName(e.target.value)}
+                placeholder="HR Name (optional)"
+                className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-2 text-[#0a1217]"
+              />
+            </div>
+            <div>
+              <label className="text-[#5b6b70] font-medium block mb-1">Channel</label>
               <select
                 value={newChannel}
-                onChange={e => setNewChannel(e.target.value as any)}
-                className="w-full bg-[#07090E] border border-white/10 rounded px-2.5 py-1.5 text-white"
+                onChange={(e) => setNewChannel(e.target.value as JobTarget['channel'])}
+                className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-2 text-[#0a1217]"
               >
                 <option value="LinkedIn Easy Apply">LinkedIn Easy Apply</option>
+                <option value="Naukri">Naukri</option>
                 <option value="Company Portal">Company Portal</option>
                 <option value="Email Outreach">Email Outreach</option>
                 <option value="WhatsApp Recruiter">WhatsApp Recruiter</option>
               </select>
             </div>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+
+          <div className="flex justify-end gap-2 text-xs">
             <button
               type="button"
               onClick={() => setIsAdding(false)}
-              className="px-3 py-1.5 rounded bg-white/5 text-slate-400 hover:text-white"
+              className="px-4 py-1.5 rounded-full border border-[#e3e7e7] text-[#5b6b70] hover:bg-[#f4f6f6]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded bg-emerald-500 text-black font-semibold hover:bg-emerald-400"
+              className="px-5 py-1.5 rounded-full bg-[#1a3338] text-white font-medium hover:bg-[#244148]"
             >
               Save Target
             </button>
@@ -149,87 +162,101 @@ export const ApplicationCrm: React.FC<ApplicationCrmProps> = ({ jobs, setJobs })
         </form>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1 text-xs">
-        {['All', 'Identified', 'Applied', 'Outreach Sent', 'Interviewing', 'Offered'].map(st => (
-          <button
-            key={st}
-            onClick={() => setFilter(st)}
-            className={`px-3 py-1 rounded-full font-medium transition-all ${
-              filter === st
-                ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
-                : 'text-slate-400 hover:text-white bg-white/[0.02]'
-            }`}
-          >
-            {st} ({st === 'All' ? jobs.length : jobs.filter(j => j.status === st).length})
-          </button>
-        ))}
-      </div>
+      {/* NextHire 4-Column Board: See where every job stands */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[18px] font-semibold text-[#1a3338]">See where every job stands</h2>
+          <span className="text-xs text-[#5b6b70]">Total tracked: {jobs.length}</span>
+        </div>
 
-      {/* Opportunities List */}
-      <div className="space-y-3">
-        {filteredJobs.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-xs">
-            No opportunities found in this stage.
-          </div>
-        ) : (
-          filteredJobs.map((job) => (
-            <div
-              key={job.id}
-              className="p-4 rounded-xl bg-white/[0.02] border border-white/5 hover:border-white/10 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white text-sm">{job.title}</span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${getStatusBadge(job.status)}`}>
-                    {job.status}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          {KANBAN_COLUMNS.map((col) => {
+            const colJobs = jobs.filter((j) => col.statuses.includes(j.status));
+            return (
+              <div
+                key={col.title}
+                className="rounded-2xl bg-[#f4f6f6] border border-[#e3e7e7] p-3.5 space-y-3 min-h-[260px]"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[13px] font-semibold text-[#1a3338]">{col.title}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold ${col.badgeBg} ${col.badgeText}`}>
+                    {colJobs.length}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-400 text-[11.5px]">
-                  <span className="flex items-center gap-1 text-slate-300 font-medium">
-                    <Building className="w-3.5 h-3.5 text-slate-500" />
-                    {job.company}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                    {job.location}
-                  </span>
-                  <span className="text-emerald-400 font-mono">
-                    {job.channel}
-                  </span>
+
+                <div className="space-y-2.5">
+                  {colJobs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#e3e7e7] bg-white/50 p-4 text-center text-xs text-[#8a979b]">
+                      No items in {col.title}
+                    </div>
+                  ) : (
+                    colJobs.map((job) => (
+                      <div
+                        key={job.id}
+                        className="bg-white rounded-xl border border-[#e3e7e7] p-3.5 space-y-2 shadow-sm hover:border-[#1a3338]/30 transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-[#f4f6f6] border border-[#e3e7e7] flex items-center justify-center font-semibold text-xs text-[#1a3338] shrink-0">
+                              {job.company.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-semibold text-[#1a3338] truncate">{job.title}</div>
+                              <div className="text-[11.5px] text-[#5b6b70] truncate">{job.company}</div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(job.id)}
+                            aria-label="Delete target"
+                            className="text-[#8a979b] hover:text-[#b42318] p-0.5 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="text-[11px] text-[#5b6b70] flex flex-wrap gap-1.5 items-center">
+                          <span className="px-2 py-0.5 rounded-full bg-[#f4f6f6] text-[#3c4d52]">{job.channel}</span>
+                          {job.contactName && <span>· HR: {job.contactName}</span>}
+                          {job.url && (
+                            <a
+                              href={job.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[#0f766e] hover:underline inline-flex items-center gap-0.5"
+                            >
+                              Link <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                        </div>
+
+                        {job.notes && (
+                          <p className="text-[11px] text-[#5b6b70] line-clamp-2">{job.notes}</p>
+                        )}
+
+                        <select
+                          aria-label={`Status for ${job.title}`}
+                          value={job.status}
+                          onChange={(e) => handleUpdateStatus(job.id, e.target.value as JobTarget['status'])}
+                          className="w-full rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-2 py-1 text-[11.5px] font-medium text-[#1a3338] focus:outline-none"
+                        >
+                          <option value="Identified">Bookmarked (Identified)</option>
+                          <option value="Tailored">Bookmarked (Tailored)</option>
+                          <option value="Applied">Applied</option>
+                          <option value="Outreach Sent">Outreach Sent</option>
+                          <option value="Interviewing">Interviewing</option>
+                          <option value="Offered">Accepted / Offered</option>
+                          <option value="Archived">Archived</option>
+                        </select>
+                      </div>
+                    ))
+                  )}
                 </div>
-                {job.notes && (
-                  <p className="text-slate-400 text-[11px] italic pt-0.5">{job.notes}</p>
-                )}
               </div>
-
-              {/* Status Selector & Actions */}
-              <div className="flex items-center gap-2 shrink-0">
-                <select
-                  value={job.status}
-                  onChange={(e) => updateStatus(job.id, e.target.value as any)}
-                  className="bg-[#07090E] border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-300 text-xs focus:outline-none focus:border-emerald-500/50"
-                >
-                  <option value="Identified">Identified</option>
-                  <option value="Applied">Applied</option>
-                  <option value="Outreach Sent">Outreach Sent</option>
-                  <option value="Interviewing">Interviewing</option>
-                  <option value="Offered">Offered</option>
-                  <option value="Archived">Archived</option>
-                </select>
-
-                <button
-                  onClick={() => deleteJob(job.id)}
-                  className="p-1.5 text-slate-500 hover:text-rose-400 transition-colors"
-                  title="Delete target"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };

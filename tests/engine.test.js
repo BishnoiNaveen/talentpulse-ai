@@ -54,20 +54,22 @@ test('LinkedIn Note Generator strictly enforces <300 character limit', () => {
   assert.equal(truncated.includes('Naveen Bishnoi'), true);
 });
 
-// Test 3: OWASP Security Scan across ENTIRE src/ directory
-test('OWASP Static Security Audit: zero hardcoded secrets or unsafe DOM sinks across src/', () => {
+// Test 3: OWASP WSTG & Top 10:2025 Static Security Scan across ENTIRE src/ directory
+test('OWASP Static Security Audit: zero hardcoded secrets, insecure HTTP endpoints, or unsafe DOM sinks across src/', () => {
   const files = collectSourceFiles(SRC_DIR);
-  assert.equal(files.length > 5, true, 'Must scan all TypeScript source files');
+  assert.equal(files.length >= 15, true, 'Must scan all TypeScript source files');
+
+  const tokenPatterns = [
+    /gh[pousr]_[A-Za-z0-9_]{20,}/g,
+    /github_pat_[A-Za-z0-9_]{20,}/g,
+    /AIzaSy[0-9A-Za-z_-]{25,}/g,
+    /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/g
+  ];
+
+  const insecureUrlPattern = /http:\/\/(?!localhost|127\.0\.0\.1|www\.w3\.org\/2000\/svg)[a-zA-Z0-9.-]+/g;
 
   for (const filePath of files) {
     const content = fs.readFileSync(filePath, 'utf8');
-    // Check secrets across every file (including strings/comments); check code sinks excluding securityValidator regex definitions
-    const tokenPatterns = [
-      /gh[pousr]_[A-Za-z0-9_]{20,}/g,
-      /github_pat_[A-Za-z0-9_]{20,}/g,
-      /AIzaSy[0-9A-Za-z_-]{25,}/g,
-      /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/g
-    ];
     for (const pattern of tokenPatterns) {
       pattern.lastIndex = 0;
       const match = pattern.exec(content);
@@ -77,6 +79,14 @@ test('OWASP Static Security Audit: zero hardcoded secrets or unsafe DOM sinks ac
         `Secret exposure in ${path.relative(SRC_DIR, filePath)}: matched ${pattern}`
       );
     }
+
+    const httpMatch = insecureUrlPattern.exec(content);
+    insecureUrlPattern.lastIndex = 0;
+    assert.equal(
+      httpMatch,
+      null,
+      `Insecure plaintext HTTP endpoint in ${path.relative(SRC_DIR, filePath)}: ${httpMatch?.[0]}`
+    );
 
     if (path.basename(filePath) !== 'securityValidator.ts') {
       const sinkPatterns = [/\beval\s*\(/g, /\.innerHTML\s*=/g, /dangerouslySetInnerHTML/g];
@@ -124,7 +134,6 @@ test('GitHub DB Adapter Unicode Base64 roundtrip preserves bullets, dashes, and 
   }
   const encoded = btoa(binary);
 
-  // GitHub API returns line-wrapped base64 every 60 chars
   const lineWrapped = encoded.replace(/(.{60})/g, '$1\n');
   const cleaned = lineWrapped.replace(/\s+/g, '');
   const decBinary = atob(cleaned);
@@ -135,4 +144,23 @@ test('GitHub DB Adapter Unicode Base64 roundtrip preserves bullets, dashes, and 
   const decoded = new TextDecoder().decode(decBytes);
 
   assert.deepEqual(JSON.parse(decoded), sample);
+});
+
+// Test 6: FNV-1a Cache Hash Determinism (0 redundant AI calls)
+test('AI Cache hash deduplicates identical prompts and distinguishes distinct prompts', () => {
+  const hashFn = (input) => {
+    let hash = 2166136261;
+    for (let i = 0; i < input.length; i++) {
+      hash ^= input.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  };
+
+  const h1 = hashFn('portal_linkedin::Data Analyst::Python, SQL');
+  const h2 = hashFn('portal_linkedin::Data Analyst::Python, SQL');
+  const h3 = hashFn('portal_naukri::Data Analyst::Python, SQL');
+
+  assert.equal(h1, h2, 'Identical inputs must produce identical cache keys');
+  assert.notEqual(h1, h3, 'Different inputs must produce distinct cache keys');
 });

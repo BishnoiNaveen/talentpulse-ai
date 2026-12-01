@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { reticle } from '@reticlehq/vite-plugin';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [react()],
+  plugins: mode === 'development' ? [reticle(), react()] : [react()],
   server: {
     port: 3000,
     host: true
@@ -12,4 +13,4 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false
   }
-});
+}));

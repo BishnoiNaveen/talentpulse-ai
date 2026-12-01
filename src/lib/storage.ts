@@ -1,4 +1,4 @@
-import type { CandidateProfile, JobTarget, CandidateApplication } from '../types';
+import type { CandidateProfile, JobTarget, CandidateApplication, SavedScreeningAnswer } from '../types';
 import { DEFAULT_GITHUB_DB_CONFIG, type GitHubDbConfig } from './githubDatabase';
 
 export const INITIAL_CANDIDATE_PROFILE: CandidateProfile = {
@@ -255,5 +255,53 @@ export function saveGitHubPat(pat: string): void {
     }
   } catch (err) {
     console.error('Error saving GitHub PAT', err);
+  }
+}
+
+export const INITIAL_SAVED_ANSWERS: SavedScreeningAnswer[] = [
+  {
+    id: 'sa-1',
+    category: 'Notice Period',
+    question: 'What is your notice period / availability to join?',
+    answer: 'Immediate / 15 days (Currently pursuing final year BCA 2026 & working at KRONE Agriculture India)'
+  },
+  {
+    id: 'sa-2',
+    category: 'Links',
+    question: 'LinkedIn Profile URL',
+    answer: 'https://www.linkedin.com/in/naveen-bishnoi-b1695430b/'
+  },
+  {
+    id: 'sa-3',
+    category: 'Links',
+    question: 'GitHub Portfolio URL',
+    answer: 'https://github.com/0029bishnoinaveen'
+  },
+  {
+    id: 'sa-4',
+    category: 'Work Authorization',
+    question: 'Are you comfortable working in Gurugram / Delhi NCR / Hybrid / Remote?',
+    answer: 'Yes — open to Gurugram, Delhi NCR, Bengaluru, Hyderabad, Hybrid, and Remote roles across India.'
+  }
+];
+
+const SAVED_ANSWERS_KEY = 'talentpulse_saved_answers';
+
+export function loadSavedAnswers(): SavedScreeningAnswer[] {
+  if (typeof window === 'undefined') return INITIAL_SAVED_ANSWERS;
+  try {
+    const raw = localStorage.getItem(SAVED_ANSWERS_KEY);
+    return raw ? JSON.parse(raw) : INITIAL_SAVED_ANSWERS;
+  } catch {
+    return INITIAL_SAVED_ANSWERS;
+  }
+}
+
+export function saveSavedAnswers(items: SavedScreeningAnswer[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(SAVED_ANSWERS_KEY, JSON.stringify(items));
+  } catch (err) {
+    console.error('Error saving screening answers', err);
   }
 }

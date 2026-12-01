@@ -1,135 +1,230 @@
 import React, { useState } from 'react';
-import { HelpCircle, ChevronRight, CheckCircle2, AlertCircle, Play, Sparkles } from 'lucide-react';
 import { DEFAULT_INTERVIEW_QUESTIONS } from '../../lib/starInterview';
-import type { StarInterviewQuestion } from '../../types';
+import { callGeminiApi } from '../../lib/geminiClient';
+import {
+  HelpCircle,
+  CheckCircle2,
+  AlertCircle,
+  ChevronRight,
+  Mic,
+  MicOff,
+  Sparkles,
+  Zap
+} from 'lucide-react';
 
-export const MockInterviewCoach: React.FC = () => {
-  const [selectedQuestion, setSelectedQuestion] = useState<StarInterviewQuestion>(DEFAULT_INTERVIEW_QUESTIONS[0]);
-  const [candidateAnswer, setCandidateAnswer] = useState('');
-  const [showModelAnswer, setShowModelAnswer] = useState(false);
+interface MockInterviewCoachProps {
+  geminiKey?: string;
+}
+
+export const MockInterviewCoach: React.FC<MockInterviewCoachProps> = ({ geminiKey = '' }) => {
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [userAnswer, setUserAnswer] = useState('');
+  const [showSample, setShowSample] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<{ text: string; fromCache: boolean; modelUsed: string } | null>(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  const currentQuestion = DEFAULT_INTERVIEW_QUESTIONS[selectedIdx];
+
+  const handleEvaluateWithAi = async () => {
+    if (!userAnswer.trim()) return;
+    setEvaluating(true);
+    const prompt = [
+      `Evaluate this interview candidate's STAR response for the question: "${currentQuestion.question}".`,
+      `CANDIDATE RESPONSE: "${userAnswer}"`,
+      `Give specific, honest STAR scoring (Situation, Task, Action, Result) and 2 concrete improvements using plain human English.`
+    ].join('\n');
+
+    const res = await callGeminiApi(prompt, {
+      namespace: 'interview_eval',
+      apiKey: geminiKey,
+      temperature: 0.25
+    });
+
+    setAiFeedback({
+      text: res.text,
+      fromCache: res.fromCache,
+      modelUsed: res.modelUsed
+    });
+    setEvaluating(false);
+  };
+
+  const toggleMic = () => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec || listening) {
+      setListening(false);
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec: any = new (SpeechRec as any)();
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.lang = 'en-IN';
+      rec.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
+        const transcript = event.results[0]?.[0]?.transcript;
+        if (transcript) {
+          setUserAnswer((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+        setListening(false);
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      rec.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Question Selector List */}
-      <div className="lg:col-span-5 bg-[#0B0F19] border border-white/5 rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-white/5">
-          <div className="flex items-center gap-2">
-            <HelpCircle className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-white">Interview Bank (STAR Standard)</h3>
-          </div>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400">
-            {DEFAULT_INTERVIEW_QUESTIONS.length} Questions
-          </span>
+    <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      {/* Header matching NextHire /ai-interview-coach */}
+      <section className="nh-hero-gradient rounded-[28px] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[#e3e7e7]/60">
+        <div>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0f766e]">Pro Plan</span>
+          <h1 className="text-[28px] sm:text-[34px] font-semibold tracking-[-0.03em] text-[#1a3338]">
+            AI Interview Coach
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5b6b70] mt-1">
+            Practice STAR answers with live browser speech transcription and cached Gemini AI grading.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={toggleMic}
+          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium transition-colors ${
+            listening
+              ? 'bg-[#b42318] text-white'
+              : 'bg-[#1a3338] hover:bg-[#244148] text-white'
+          }`}
+        >
+          {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-[#0fddcc]" />}
+          <span>{listening ? 'Stop Mic' : 'Voice Transcribe Answer'}</span>
+        </button>
+      </section>
 
-        <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-          {DEFAULT_INTERVIEW_QUESTIONS.map((q) => {
-            const isSelected = selectedQuestion.id === q.id;
-            return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Question Bank */}
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#e3e7e7] p-5 space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-[#eef1f1]">
+            <h3 className="text-sm font-semibold text-[#1a3338] flex items-center gap-2">
+              <HelpCircle className="w-4 h-4 text-[#0f766e]" />
+              <span>Interview Bank (STAR)</span>
+            </h3>
+            <span className="text-xs font-mono text-[#5b6b70]">{DEFAULT_INTERVIEW_QUESTIONS.length} Questions</span>
+          </div>
+
+          <div className="space-y-2">
+            {DEFAULT_INTERVIEW_QUESTIONS.map((q, idx) => (
               <button
+                type="button"
                 key={q.id}
                 onClick={() => {
-                  setSelectedQuestion(q);
-                  setShowModelAnswer(false);
-                  setCandidateAnswer('');
+                  setSelectedIdx(idx);
+                  setShowSample(false);
+                  setAiFeedback(null);
+                  setUserAnswer('');
                 }}
-                className={`w-full text-left p-3 rounded-lg border transition-all text-xs ${
-                  isSelected
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-white shadow-sm'
-                    : 'bg-white/[0.02] border-white/5 text-slate-400 hover:text-white hover:border-white/10'
+                className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-2 text-xs ${
+                  selectedIdx === idx
+                    ? 'bg-[#f4f6f6] border-[#1a3338] text-[#0a1217]'
+                    : 'bg-white border-[#e3e7e7] text-[#5b6b70] hover:bg-[#f4f6f6]/60'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                    q.category === 'Technical' ? 'bg-blue-500/10 text-blue-400' :
-                    q.category === 'System Design' ? 'bg-purple-500/10 text-purple-400' :
-                    'bg-emerald-500/10 text-emerald-400'
-                  }`}>
+                <div className="space-y-1">
+                  <span className="px-2 py-0.5 rounded-full bg-[#eef3fb] text-[#1e4f8a] text-[10px] font-semibold">
                     {q.category}
                   </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                  <div className="font-medium leading-relaxed text-[#0a1217]">{q.question}</div>
                 </div>
-                <p className="line-clamp-2 leading-relaxed font-medium">{q.question}</p>
+                <ChevronRight className="w-4 h-4 shrink-0 mt-1 text-[#8a979b]" />
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Simulator & STAR Model Answer View */}
-      <div className="lg:col-span-7 bg-[#0B0F19] border border-white/5 rounded-xl p-5 space-y-4">
-        <div className="pb-3 border-b border-white/5">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-semibold">
-            {selectedQuestion.category} Question
-          </span>
-          <h2 className="text-base font-bold text-white mt-1 leading-snug">
-            {selectedQuestion.question}
-          </h2>
-        </div>
-
-        {/* Practice Answer Textarea */}
-        <div className="space-y-2">
-          <label className="text-xs text-slate-400 flex items-center justify-between">
-            <span>Your Response (Practice Formulating with STAR)</span>
-            <span className="text-[10px] font-mono text-slate-500">Situation • Task • Action • Result</span>
-          </label>
-          <textarea
-            rows={4}
-            value={candidateAnswer}
-            onChange={(e) => setCandidateAnswer(e.target.value)}
-            placeholder="Type your response here using the STAR method..."
-            className="w-full bg-[#07090E] border border-white/10 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-emerald-500/50 leading-relaxed font-sans"
-          />
-        </div>
-
-        <div className="flex items-center justify-between pt-1">
-          <button
-            onClick={() => setShowModelAnswer(!showModelAnswer)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-semibold text-xs border border-emerald-500/30 transition-all"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{showModelAnswer ? 'Hide Benchmark Answer' : 'Reveal Benchmark STAR Answer'}</span>
-          </button>
-        </div>
-
-        {/* STAR Breakdown Card */}
-        {showModelAnswer && (
-          <div className="p-4 rounded-xl bg-white/[0.02] border border-white/10 space-y-3 text-xs animate-fadeIn">
-            <h4 className="font-semibold text-emerald-400 flex items-center gap-1.5 pb-2 border-b border-white/5">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Verified High-Scoring STAR Model Response</span>
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-300">
-              <div className="p-2.5 rounded bg-[#07090E] border border-white/5">
-                <strong className="text-emerald-300 font-mono text-[11px] block mb-1">Situation (Context)</strong>
-                <p className="text-[11.5px] leading-relaxed">{selectedQuestion.idealSituation}</p>
-              </div>
-
-              <div className="p-2.5 rounded bg-[#07090E] border border-white/5">
-                <strong className="text-emerald-300 font-mono text-[11px] block mb-1">Task (Goal / SLA)</strong>
-                <p className="text-[11.5px] leading-relaxed">{selectedQuestion.idealTask}</p>
-              </div>
-
-              <div className="p-2.5 rounded bg-[#07090E] border border-white/5">
-                <strong className="text-emerald-300 font-mono text-[11px] block mb-1">Action (What You Executed)</strong>
-                <p className="text-[11.5px] leading-relaxed">{selectedQuestion.idealAction}</p>
-              </div>
-
-              <div className="p-2.5 rounded bg-[#07090E] border border-white/5">
-                <strong className="text-emerald-300 font-mono text-[11px] block mb-1">Result (Measured Impact)</strong>
-                <p className="text-[11.5px] leading-relaxed text-emerald-200">{selectedQuestion.idealResult}</p>
-              </div>
-            </div>
-
-            <div className="p-2.5 rounded bg-rose-500/5 border border-rose-500/20 text-rose-300 text-[11.5px] flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-              <div>
-                <strong className="font-medium text-rose-300">Common Recruiter Red Flag:</strong> {selectedQuestion.commonPitfalls}
-              </div>
-            </div>
+            ))}
           </div>
-        )}
+        </div>
+
+        {/* Interactive Coach Arena */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#e3e7e7] p-6 space-y-5">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0f766e]">
+              {currentQuestion.category} Question
+            </span>
+            <h2 className="text-[17px] font-semibold text-[#1a3338] mt-1 leading-snug">
+              {currentQuestion.question}
+            </h2>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex justify-between text-xs text-[#5b6b70]">
+              <span>Your Response (Situation · Task · Action · Result)</span>
+              <span>{userAnswer.length} chars</span>
+            </div>
+            <textarea
+              rows={5}
+              value={userAnswer}
+              onChange={(e) => setUserAnswer(e.target.value)}
+              placeholder="Type or voice-transcribe your answer here using the STAR method..."
+              className="w-full rounded-xl border border-[#e3e7e7] bg-[#f4f6f6]/40 p-3.5 text-xs text-[#0a1217] placeholder:text-[#8a979b] focus:outline-none focus:border-[#1a3338]"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              disabled={!userAnswer.trim() || evaluating}
+              onClick={handleEvaluateWithAi}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] disabled:bg-[#8a979b]/40 text-white text-xs font-medium transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#0fddcc]" />
+              <span>{evaluating ? 'Grading...' : 'Evaluate Answer with AI'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSample(!showSample)}
+              className="px-4 py-2 rounded-full border border-[#e3e7e7] bg-white hover:bg-[#f4f6f6] text-[#1a3338] text-xs font-medium"
+            >
+              {showSample ? 'Hide Benchmark Answer' : 'Reveal Benchmark STAR Answer'}
+            </button>
+          </div>
+
+          {aiFeedback && (
+            <div className="p-4 rounded-xl bg-[#eef3fb] border border-[#dce8fb] space-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1e4f8a]">
+                {aiFeedback.fromCache ? <Zap className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                <span>
+                  {aiFeedback.fromCache ? 'Cached AI Feedback (0 tokens)' : `Model: ${aiFeedback.modelUsed}`}
+                </span>
+              </div>
+              <p className="text-[#0a1217] whitespace-pre-wrap leading-relaxed">{aiFeedback.text}</p>
+            </div>
+          )}
+
+          {showSample && (
+            <div className="p-5 rounded-xl bg-[#e3f6ec]/50 border border-[#d3f3df] space-y-3 text-xs animate-fadeIn">
+              <h4 className="font-semibold text-[#14532d] flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Verified High-Scoring STAR Model Response</span>
+              </h4>
+              <div className="space-y-2 text-[#0a1217]">
+                <div><span className="font-semibold text-[#0f766e]">Situation: </span>{currentQuestion.idealSituation}</div>
+                <div><span className="font-semibold text-[#1e4f8a]">Task: </span>{currentQuestion.idealTask}</div>
+                <div><span className="font-semibold text-[#5b3a99]">Action: </span>{currentQuestion.idealAction}</div>
+                <div><span className="font-semibold text-[#14532d]">Result: </span>{currentQuestion.idealResult}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[#fcdcd8]/60 border border-[#fcdcd8] flex items-start gap-2 text-[#8a1c13] text-[11.5px]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span><strong>Common Red Flag:</strong> {currentQuestion.commonPitfalls}</span>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

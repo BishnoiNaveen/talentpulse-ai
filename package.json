@@ -18,6 +18,8 @@
     "tailwind-merge": "^2.6.0"
   },
   "devDependencies": {
+    "@reticlehq/react": "3.11.1",
+    "@reticlehq/vite-plugin": "3.11.1",
     "@types/node": "^22.13.4",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",

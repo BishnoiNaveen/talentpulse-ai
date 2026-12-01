@@ -1,3 +1,5 @@
+export type ResumeTemplateId = 'classic-ats' | 'compact-pro' | 'modern-grad' | 'executive-corporate';
+
 export interface CandidateProfile {
   fullName: string;
   headline: string;
@@ -79,7 +81,7 @@ export interface JobTarget {
   contactName?: string;
   contactEmail?: string;
   contactRole?: string;
-  channel: 'LinkedIn Easy Apply' | 'Company Portal' | 'Email Outreach' | 'WhatsApp Recruiter';
+  channel: 'LinkedIn Easy Apply' | 'Company Portal' | 'Email Outreach' | 'WhatsApp Recruiter' | 'Naukri';
   status: 'Identified' | 'Tailored' | 'Applied' | 'Outreach Sent' | 'Interviewing' | 'Offered' | 'Archived';
   dateAdded: string;
   dateUpdated: string;
@@ -88,7 +90,7 @@ export interface JobTarget {
 
 export interface OutreachDraft {
   id: string;
-  type: 'Cold Email' | 'LinkedIn Note' | 'LinkedIn InMail' | 'WhatsApp DM';
+  type: 'Cold Email' | 'LinkedIn Note' | 'LinkedIn InMail' | 'WhatsApp DM' | 'Follow-up Reminder';
   subject?: string;
   body: string;
   targetCompany: string;
@@ -97,6 +99,7 @@ export interface OutreachDraft {
   recipientDesignation: string;
   charCount: number;
   framework: string;
+  source?: 'gemini' | 'cache' | 'local';
 }
 
 export interface StarInterviewQuestion {
@@ -121,4 +124,44 @@ export interface CandidateApplication {
   status: 'New' | 'Under Review' | 'Shortlisted' | 'Interview' | 'Rejected' | 'Hired';
   skillsMatched: string[];
   resumeText: string;
+}
+
+export interface PortalOptimizationResult {
+  portal: 'linkedin' | 'naukri';
+  scoreBefore: number;
+  scoreAfter: number;
+  beforeHeadline: string;
+  afterHeadline: string;
+  beforeSummary: string;
+  afterSummary: string;
+  beforeSkills: string[];
+  afterSkills: string[];
+  missingKeywords: string[];
+  improvements: string[];
+  source: 'gemini' | 'cache' | 'local';
+  generatedAt: string;
+}
+
+export interface SavedScreeningAnswer {
+  id: string;
+  question: string;
+  answer: string;
+  category: 'Compensation' | 'Notice Period' | 'Work Authorization' | 'Technical' | 'Links';
+}
+
+export interface SyncedJobListing {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  jobType: 'Full-time' | 'Internship' | 'Contract';
+  workplace: 'Remote' | 'Hybrid' | 'On-site';
+  level: 'Entry / Fresher' | 'Mid-Level' | 'Senior';
+  postedAt: string;
+  source: 'Remotive' | 'Arbeitnow' | 'LinkedIn' | 'Naukri' | 'IIMJobs' | 'Company Portal';
+  url: string;
+  skills: string[];
+  salary?: string;
+  description: string;
+  experienceYears: string;
 }

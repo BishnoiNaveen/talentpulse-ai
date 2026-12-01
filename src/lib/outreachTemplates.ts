@@ -1,4 +1,5 @@
 import type { OutreachDraft } from '../types';
+import { callGeminiApi } from './geminiClient';
 
 export function generateColdOutreach(params: {
   candidateName: string;
@@ -9,7 +10,7 @@ export function generateColdOutreach(params: {
   recipientName: string;
   recipientDesignation: string;
   keyMetricOrAchievement: string;
-  framework: 'Direct Value Hook' | 'Problem-Solving / Telematics' | 'Concise InMail (<300 Chars)' | 'WhatsApp Quick Note';
+  framework: 'Direct Value Hook' | 'Problem-Solving / Telematics' | 'Concise InMail (<300 Chars)' | 'WhatsApp Quick Note' | 'Follow-up Reminder';
 }): OutreachDraft {
   const {
     candidateName,
@@ -63,7 +64,25 @@ export function generateColdOutreach(params: {
       recipientName: cleanRecipient,
       recipientDesignation,
       charCount: body.length,
-      framework
+      framework,
+      source: 'local'
+    };
+  }
+
+  if (framework === 'Follow-up Reminder') {
+    const body = `Hi ${cleanRecipient}, following up briefly on my note regarding the ${targetRole} opening at ${targetCompany}. I work on ${candidateExperienceSummary} (${keyMetricOrAchievement}). Happy to share my single-column resume whenever convenient. Thanks, ${candidateName}.`;
+    return {
+      id: Math.random().toString(36).substring(2, 9),
+      type: 'Follow-up Reminder',
+      subject: `Following up: ${targetRole} at ${targetCompany} - ${candidateName}`,
+      body,
+      targetCompany,
+      targetRole,
+      recipientName: cleanRecipient,
+      recipientDesignation,
+      charCount: body.length,
+      framework,
+      source: 'local'
     };
   }
 
@@ -128,6 +147,73 @@ Phone: +91 9478334329`;
     recipientName: cleanRecipient,
     recipientDesignation,
     charCount: body.length,
-    framework
+    framework,
+    source: 'local'
   };
+}
+
+export async function generateOutreachWithAi(params: {
+  candidateName: string;
+  candidateTitle: string;
+  candidateExperienceSummary: string;
+  targetCompany: string;
+  targetRole: string;
+  recipientName: string;
+  recipientDesignation: string;
+  keyMetricOrAchievement: string;
+  framework: 'Direct Value Hook' | 'Problem-Solving / Telematics' | 'Concise InMail (<300 Chars)' | 'WhatsApp Quick Note' | 'Follow-up Reminder';
+  geminiKey?: string;
+  forceRegenerate?: boolean;
+}): Promise<OutreachDraft> {
+  const baseline = generateColdOutreach(params);
+  if (!params.geminiKey?.trim()) {
+    return baseline;
+  }
+
+  const maxCharsRule =
+    params.framework === 'Concise InMail (<300 Chars)'
+      ? 'STRICT LIMIT: Body must be under 285 characters total (complete sentences).'
+      : params.framework === 'WhatsApp Quick Note'
+      ? 'Keep it concise (under 450 characters), respectful Indian plain English.'
+      : 'Keep under 150 words, direct factual sentences, zero filler.';
+
+  const prompt = [
+    `Write a ${params.framework} message for ${params.candidateName} (${params.candidateTitle}) to ${params.recipientName} (${params.recipientDesignation}) at ${params.targetCompany} for role "${params.targetRole}".`,
+    `Verified facts only: ${params.candidateExperienceSummary}. Key achievement: ${params.keyMetricOrAchievement}.`,
+    maxCharsRule,
+    params.framework !== 'WhatsApp Quick Note'
+      ? 'Return valid JSON with {"subject": string, "body": string}.'
+      : 'Return valid JSON with {"body": string}.'
+  ].join('\n');
+
+  const res = await callGeminiApi(prompt, {
+    namespace: 'recruiter_outreach',
+    apiKey: params.geminiKey,
+    forceRegenerate: params.forceRegenerate,
+    jsonMode: true,
+    temperature: 0.3
+  });
+
+  if (res.isLiveAi && res.text) {
+    try {
+      const parsed = JSON.parse(res.text) as { subject?: string; body?: string };
+      if (parsed.body) {
+        const finalBody =
+          params.framework === 'Concise InMail (<300 Chars)'
+            ? parsed.body.slice(0, 295)
+            : parsed.body;
+        return {
+          ...baseline,
+          subject: parsed.subject || baseline.subject,
+          body: finalBody,
+          charCount: finalBody.length,
+          source: res.fromCache ? 'cache' : 'gemini'
+        };
+      }
+    } catch {
+      // keep deterministic baseline if JSON parse fails
+    }
+  }
+
+  return baseline;
 }
