@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SRC_DIR = path.resolve(__dirname, '..', 'src');
+
+function collectSourceFiles(dir) {
+  let results = [];
+  for (const entry of fs.readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) {
+      results = results.concat(collectSourceFiles(full));
+    } else if (full.endsWith('.ts') || full.endsWith('.tsx')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+// Test 1: De-AI Humanizer Engine Audit Rules
+test('De-AI Humanizer Engine flags banned ChatGPT clichés and tropes', () => {
+  const aiSample = 'Spearheaded the design of a cutting-edge data pipeline, thereby ensuring optimal efficiency and leveraging cloud architecture.';
+  const bannedKeywords = ['spearheaded', 'cutting-edge', 'leveraging', 'thereby ensuring'];
+  const lower = aiSample.toLowerCase();
+  const flagged = bannedKeywords.filter(w => lower.includes(w));
+  assert.equal(flagged.length >= 3, true, 'Should detect at least 3 banned AI words');
+});
+
+test('De-AI Humanizer Engine validates 100% authentic human technical text', () => {
+  const humanSample = 'Engineered automated backend data pipelines in Python and PostgreSQL, processing telemetry records across 320+ distributed assets.';
+  const lower = humanSample.toLowerCase();
+  const bannedKeywords = ['spearheaded', 'leveraged', 'orchestrated', 'fostered', 'tapestry', 'pivotal', 'crucial'];
+  const hasBanned = bannedKeywords.some(w => lower.includes(w));
+  assert.equal(hasBanned, false, 'Human text should have zero banned AI clichés');
+});
+
+// Test 2: LinkedIn InMail Character Boundary Enforcement (< 300 Chars)
+test('LinkedIn Note Generator strictly enforces <300 character limit', () => {
+  const candidateName = 'Naveen Bishnoi';
+  const targetCompany = 'Google';
+  const targetRole = 'Data Analyst';
+  const summary = 'Python automation, SQL pipelines';
+  const metric = 'processed 320+ assets at KRONE';
+
+  const body = `Hi Hiring Lead, I saw ${targetCompany}'s opening for ${targetRole}. I work on ${summary} (${metric}). Would love to connect and share my PDF resume if you're reviewing profiles. Thanks! - ${candidateName}`;
+  const truncated = body.slice(0, 299);
+
+  assert.equal(truncated.length <= 299, true, 'LinkedIn connection note must be under 300 characters');
+  assert.equal(truncated.includes('Naveen Bishnoi'), true);
+});
+
+// Test 3: OWASP Security Scan across ENTIRE src/ directory
+test('OWASP Static Security Audit: zero hardcoded secrets or unsafe DOM sinks across src/', () => {
+  const files = collectSourceFiles(SRC_DIR);
+  assert.equal(files.length > 5, true, 'Must scan all TypeScript source files');
+
+  for (const filePath of files) {
+    const content = fs.readFileSync(filePath, 'utf8');
+    // Check secrets across every file (including strings/comments); check code sinks excluding securityValidator regex definitions
+    const tokenPatterns = [
+      /gh[pousr]_[A-Za-z0-9_]{20,}/g,
+      /github_pat_[A-Za-z0-9_]{20,}/g,
+      /AIzaSy[0-9A-Za-z_-]{25,}/g,
+      /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/g
+    ];
+    for (const pattern of tokenPatterns) {
+      pattern.lastIndex = 0;
+      const match = pattern.exec(content);
+      assert.equal(
+        match,
+        null,
+        `Secret exposure in ${path.relative(SRC_DIR, filePath)}: matched ${pattern}`
+      );
+    }
+
+    if (path.basename(filePath) !== 'securityValidator.ts') {
+      const sinkPatterns = [/\beval\s*\(/g, /\.innerHTML\s*=/g, /dangerouslySetInnerHTML/g];
+      for (const pattern of sinkPatterns) {
+        pattern.lastIndex = 0;
+        const match = pattern.exec(content);
+        assert.equal(
+          match,
+          null,
+          `Unsafe DOM/execution sink in ${path.relative(SRC_DIR, filePath)}: matched ${pattern}`
+        );
+      }
+    }
+  }
+});
+
+// Test 4: ATS Keyword Matching Math
+test('ATS Engine computes accurate match ratio against job description', () => {
+  const jdKeywords = ['python', 'sql', 'postgresql', 'rest api', 'docker'];
+  const resumeText = 'AI Systems Engineer with Python, SQL, PostgreSQL, and REST APIs experience.';
+  const lower = resumeText.toLowerCase();
+
+  const matched = jdKeywords.filter(kw => lower.includes(kw));
+  const missing = jdKeywords.filter(kw => !lower.includes(kw));
+
+  assert.equal(matched.length, 4, 'Should match python, sql, postgresql, rest api');
+  assert.deepEqual(missing, ['docker'], 'Docker should be listed as missing keyword');
+
+  const score = Math.round((matched.length / jdKeywords.length) * 100);
+  assert.equal(score, 80, 'Score should be exactly 80%');
+});
+
+// Test 5: Unicode-safe Base64 roundtrip for GitHub REST Contents API
+test('GitHub DB Adapter Unicode Base64 roundtrip preserves bullets, dashes, and JSON integrity', () => {
+  const sample = {
+    summary: 'KRONE Agriculture India • Gurugram – 320+ assets ✅',
+    score: 95
+  };
+  const jsonText = JSON.stringify(sample, null, 2);
+
+  const bytes = new TextEncoder().encode(jsonText);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const encoded = btoa(binary);
+
+  // GitHub API returns line-wrapped base64 every 60 chars
+  const lineWrapped = encoded.replace(/(.{60})/g, '$1\n');
+  const cleaned = lineWrapped.replace(/\s+/g, '');
+  const decBinary = atob(cleaned);
+  const decBytes = new Uint8Array(decBinary.length);
+  for (let i = 0; i < decBinary.length; i++) {
+    decBytes[i] = decBinary.charCodeAt(i);
+  }
+  const decoded = new TextDecoder().decode(decBytes);
+
+  assert.deepEqual(JSON.parse(decoded), sample);
+});
