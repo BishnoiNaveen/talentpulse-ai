@@ -39,7 +39,7 @@ export const SecurityAuditModal: React.FC<SecurityAuditModalProps> = ({ isOpen, 
 
   return (
     <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white border border-[#e3e7e7] rounded-[24px] max-w-2xl w-full p-6 space-y-5 shadow-xl relative">
+      <div className="bg-white border border-[#e3e7e7] rounded-[24px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl relative">
         <button
           type="button"
           onClick={onClose}

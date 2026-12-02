@@ -94,25 +94,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [gmailThreads, setGmailThreads] = useState<GmailSyncedMessage[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(GEMINI_MODELS[0]);
   const [cacheStats, setCacheStats] = useState<CacheStats>(() => getCacheStats());
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const createAdapter = (patOverride?: string) =>
     new GitHubDatabaseAdapter(githubConfig, patOverride ?? githubPat);
 
+  const focusField = (id: string) => {
+    document.getElementById(id)?.focus();
+  };
+
   const handleTestConnection = async () => {
+    if (!githubPat.trim()) {
+      focusField('github-pat-input');
+      setStatusMessage({ type: 'error', text: 'Enter your GitHub Personal Access Token above or click Paste PAT first.' });
+      return;
+    }
     setBusyAction('verify');
     setStatusMessage(null);
-    const adapter = createAdapter();
-    const res = await adapter.verifyConnection();
-    setVerification(res);
-    setBusyAction(null);
-
-    if (res.ok) {
-      setStatusMessage({
-        type: 'success',
-        text: `Connected to ${res.fullName} (${res.isPrivate ? 'PRIVATE REPO' : 'PUBLIC REPO'}) in ${res.latencyMs}ms.`
-      });
-    } else {
-      setStatusMessage({ type: 'error', text: res.error || 'Connection failed.' });
+    try {
+      const adapter = createAdapter();
+      const res = await adapter.verifyConnection();
+      setVerification(res);
+      if (res.ok) {
+        setStatusMessage({
+          type: 'success',
+          text: `Connected to ${res.fullName} (${res.isPrivate ? 'PRIVATE REPO' : 'PUBLIC REPO'}) in ${res.latencyMs}ms.`
+        });
+      } else {
+        setStatusMessage({ type: 'error', text: res.error || 'Connection failed.' });
+      }
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'GitHub check failed.' });
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -155,49 +170,82 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   const handlePushToGitHubDb = async () => {
+    if (!githubPat.trim()) {
+      focusField('github-pat-input');
+      setStatusMessage({ type: 'error', text: 'Enter your GitHub Personal Access Token above before pushing to Private DB.' });
+      return;
+    }
     setBusyAction('push');
     setStatusMessage(null);
-    const adapter = createAdapter();
-    const receipt = await adapter.pushFullSnapshot({
-      profile,
-      jobs,
-      applications
-    });
-    setSyncReceipt(receipt);
-    setBusyAction(null);
-
-    if (receipt.ok) {
-      setLastSyncedAt(receipt.timestamp);
-      setStatusMessage({
-        type: 'success',
-        text: `Pushed 4 JSON collections (profile, ${jobs.length} jobs, ${applications.length} apps, metadata) to ${githubConfig.owner}/${githubConfig.repo} in ${receipt.latencyMs}ms.`
+    try {
+      const adapter = createAdapter();
+      const receipt = await adapter.pushFullSnapshot({
+        profile,
+        jobs,
+        applications
       });
-    } else {
-      setStatusMessage({ type: 'error', text: receipt.error || 'Failed to push database snapshot.' });
+      setSyncReceipt(receipt);
+      if (receipt.ok) {
+        setLastSyncedAt(receipt.timestamp);
+        setStatusMessage({
+          type: 'success',
+          text: `Pushed 4 JSON collections (profile, ${jobs.length} jobs, ${applications.length} apps, metadata) to ${githubConfig.owner}/${githubConfig.repo} in ${receipt.latencyMs}ms.`
+        });
+      } else {
+        setStatusMessage({ type: 'error', text: receipt.error || 'Failed to push database snapshot.' });
+      }
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Push failed.' });
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handlePullFromGitHubDb = async () => {
+    if (!githubPat.trim()) {
+      focusField('github-pat-input');
+      setStatusMessage({ type: 'error', text: 'Enter your GitHub Personal Access Token above before pulling from Private DB.' });
+      return;
+    }
     setBusyAction('pull');
     setStatusMessage(null);
-    const adapter = createAdapter();
-    const res = await adapter.pullFullSnapshot();
-    setBusyAction(null);
+    try {
+      const adapter = createAdapter();
+      const res = await adapter.pullFullSnapshot();
+      if (res.ok && res.bundle) {
+        onHydrateFromDb({
+          profile: res.bundle.profile,
+          jobs: res.bundle.jobs,
+          applications: res.bundle.applications
+        });
+        const synced = res.bundle.metadata?.lastSyncedAt || new Date().toISOString();
+        setLastSyncedAt(synced);
+        setStatusMessage({
+          type: 'success',
+          text: `Pulled live data from ${githubConfig.owner}/${githubConfig.repo} (${res.bundle.jobs.length} jobs, ${res.bundle.applications.length} apps) in ${res.latencyMs}ms.`
+        });
+      } else {
+        setStatusMessage({ type: 'error', text: res.error || 'Failed to pull from GitHub DB.' });
+      }
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Pull failed.' });
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
-    if (res.ok && res.bundle) {
-      onHydrateFromDb({
-        profile: res.bundle.profile,
-        jobs: res.bundle.jobs,
-        applications: res.bundle.applications
-      });
-      const synced = res.bundle.metadata?.lastSyncedAt || new Date().toISOString();
-      setLastSyncedAt(synced);
-      setStatusMessage({
-        type: 'success',
-        text: `Pulled live data from ${githubConfig.owner}/${githubConfig.repo} (${res.bundle.jobs.length} jobs, ${res.bundle.applications.length} apps) in ${res.latencyMs}ms.`
-      });
-    } else {
-      setStatusMessage({ type: 'error', text: res.error || 'Failed to pull from GitHub DB.' });
+  const handleCopySyncLink = async () => {
+    const params = new URLSearchParams();
+    if (geminiKey.trim()) params.set('gemini', geminiKey.trim());
+    if (githubPat.trim()) params.set('ghpat', githubPat.trim());
+    if (gmailClientId.trim()) params.set('gmailclient', gmailClientId.trim());
+    const url = `${window.location.origin}${window.location.pathname}#${params.toString()}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      setStatusMessage({ type: 'error', text: 'Clipboard blocked — copy current settings manually.' });
     }
   };
 
@@ -209,29 +257,58 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   const handleTestGemini = async (keyOverride?: string) => {
+    const candidate = (keyOverride ?? geminiKey).trim();
+    if (!candidate) {
+      focusField('gemini-key-input');
+      setGeminiStatus({ ok: false, message: 'Paste your Google Gemini API key above or click Paste Key first.' });
+      return;
+    }
     setBusyAction('gemini');
     setGeminiStatus(null);
-    const res = await testGeminiConnection(keyOverride ?? geminiKey, selectedModel);
-    setGeminiStatus({ ok: res.ok, message: res.message });
-    setBusyAction(null);
+    try {
+      const res = await testGeminiConnection(candidate, selectedModel);
+      setGeminiStatus({ ok: res.ok, message: res.message });
+    } catch (err) {
+      setGeminiStatus({ ok: false, message: err instanceof Error ? err.message : 'Gemini test failed.' });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveGeminiClick = () => {
+    if (!geminiKey.trim()) {
+      focusField('gemini-key-input');
+      setGeminiStatus({ ok: false, message: 'Enter or paste a Google Gemini API key before saving.' });
+      return;
+    }
+    onSaveApiKey();
+    setGeminiStatus({ ok: true, message: 'Gemini API key saved to browser vault.' });
   };
 
   const handleOneClickPasteGemini = async () => {
     try {
       const clip = (await navigator.clipboard.readText()).trim();
       if (!clip) {
-        setGeminiStatus({ ok: false, message: 'Clipboard is empty. Copy your AIzaSy... key first.' });
+        setGeminiStatus({ ok: false, message: 'Clipboard is empty. Copy your Gemini API key first.' });
         return;
       }
       setGeminiKey(clip);
-      onSaveApiKey();
       await handleTestGemini(clip);
     } catch {
-      setGeminiStatus({ ok: false, message: 'Clipboard blocked — paste your API key into the field below.' });
+      focusField('gemini-key-input');
+      setGeminiStatus({ ok: false, message: 'Clipboard permission blocked — paste your API key into the input box above.' });
     }
   };
 
   const handleConnectGmailOneClick = async () => {
+    if (!gmailClientId.trim()) {
+      focusField('gmail-client-id');
+      setGmailStatus({
+        ok: false,
+        message: 'Paste your Google OAuth Web Client ID above first (create one in Google Cloud Credentials with this origin).'
+      });
+      return;
+    }
     setBusyAction('gmail-connect');
     setGmailStatus(null);
     try {
@@ -273,8 +350,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   const handleClearCache = () => {
+    const prevCount = cacheStats.entryCount;
     clearAllAiCache();
     setCacheStats(getCacheStats());
+    setCacheNotice(prevCount > 0 ? `Cleared ${prevCount} cached entries.` : 'Cache is already empty.');
+    setTimeout(() => setCacheNotice(null), 2500);
     onCacheCleared?.();
   };
 
@@ -396,19 +476,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-wrap gap-2.5 pt-1">
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={busyAction === 'verify'}
             onClick={handleTestConnection}
-            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] text-xs font-medium transition-colors disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'verify' ? 'animate-spin' : ''}`} />
-            <span>Test Connection</span>
+            <span>{busyAction === 'verify' ? 'Testing...' : 'Test Connection'}</span>
           </button>
 
           <button
             type="button"
-            disabled={busyAction !== null || !githubPat}
+            disabled={busyAction === 'push'}
             onClick={handlePushToGitHubDb}
-            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors disabled:opacity-40"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors disabled:opacity-60"
           >
             <UploadCloud className="w-3.5 h-3.5 text-[#0fddcc]" />
             <span>{busyAction === 'push' ? 'Pushing...' : 'Push State'}</span>
@@ -416,9 +496,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
           <button
             type="button"
-            disabled={busyAction !== null || !githubPat}
+            disabled={busyAction === 'pull'}
             onClick={handlePullFromGitHubDb}
-            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#e3f6ec] hover:bg-[#d3f3df] text-[#14532d] text-xs font-medium transition-colors disabled:opacity-40"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#e3f6ec] hover:bg-[#d3f3df] text-[#14532d] text-xs font-medium transition-colors disabled:opacity-60"
           >
             <DownloadCloud className="w-3.5 h-3.5" />
             <span>{busyAction === 'pull' ? 'Pulling...' : 'Pull State'}</span>
@@ -426,13 +506,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={busyAction === 'pull'}
             onClick={handleOneClickPasteGitHubAndSync}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#f4f6f6] border border-[#e3e7e7] text-[#3c4d52] text-xs font-medium transition-colors"
           >
             <ClipboardPaste className="w-3.5 h-3.5" />
             <span>Paste PAT</span>
           </button>
+
+          {(githubPat.trim() || geminiKey.trim()) && (
+            <button
+              type="button"
+              onClick={handleCopySyncLink}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#f4f6f6] border border-[#e3e7e7] text-[#0f766e] text-xs font-medium transition-colors"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{linkCopied ? 'Sync Link Copied!' : 'Copy Browser Sync Link'}</span>
+            </button>
+          )}
         </div>
 
         {statusMessage && (
@@ -552,7 +643,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            onClick={onSaveApiKey}
+            onClick={handleSaveGeminiClick}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white text-xs font-medium transition-colors"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-[#0fddcc]" />
@@ -561,9 +652,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
           <button
             type="button"
-            disabled={busyAction !== null || !geminiKey.trim()}
+            disabled={busyAction === 'gemini'}
             onClick={() => handleTestGemini()}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] text-xs font-medium transition-colors disabled:opacity-40"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] text-xs font-medium transition-colors disabled:opacity-60"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{busyAction === 'gemini' ? 'Testing Gemini...' : 'Test Gemini Connection'}</span>
@@ -571,7 +662,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={busyAction === 'gemini'}
             onClick={handleOneClickPasteGemini}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#f4f6f6] border border-[#e3e7e7] text-[#3c4d52] text-xs font-medium transition-colors"
           >
@@ -630,9 +721,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            disabled={busyAction !== null || !gmailClientId.trim()}
+            disabled={busyAction === 'gmail-connect'}
             onClick={handleConnectGmailOneClick}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white font-medium disabled:opacity-40"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white font-medium disabled:opacity-60"
           >
             <Mail className="w-3.5 h-3.5 text-[#0fddcc]" />
             <span>{busyAction === 'gmail-connect' ? 'Opening Google...' : 'Connect Gmail in 1 Click'}</span>
@@ -642,7 +733,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <>
               <button
                 type="button"
-                disabled={busyAction !== null}
+                disabled={busyAction === 'gmail-sync'}
                 onClick={handleSyncGmailNow}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#e3f6ec] hover:bg-[#d3f3df] text-[#14532d] font-medium"
               >
@@ -715,6 +806,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <div className="text-sm font-bold text-[#1e4f8a]">{cacheStats.savedApiCalls}</div>
             </div>
           </div>
+          {cacheNotice && (
+            <div className="text-[11px] font-medium text-[#0f766e]">{cacheNotice}</div>
+          )}
         </div>
 
         <div className="bg-white border border-[#e3e7e7] rounded-2xl p-5 space-y-3 shadow-sm text-xs flex flex-col justify-between">

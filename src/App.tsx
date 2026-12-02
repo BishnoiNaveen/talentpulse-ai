@@ -50,6 +50,37 @@ import type {
   ResumeTemplateId
 } from './types';
 
+function bootstrapCredentialsFromHash(): boolean {
+  if (typeof window === 'undefined' || !window.location.hash) return false;
+  const raw = window.location.hash.replace(/^#/, '');
+  if (!raw.includes('=')) return false;
+  const params = new URLSearchParams(raw);
+  const gemini = params.get('gemini')?.trim();
+  const ghpat = params.get('ghpat')?.trim();
+  const gmailclient = params.get('gmailclient')?.trim();
+  let updated = false;
+  if (gemini) {
+    saveApiKey(gemini);
+    updated = true;
+  }
+  if (ghpat) {
+    saveGitHubPat(ghpat);
+    const cfg = loadGitHubDbConfig();
+    saveGitHubDbConfig({ ...cfg, autoSync: true });
+    updated = true;
+  }
+  if (gmailclient) {
+    saveGmailClientId(gmailclient);
+    updated = true;
+  }
+  if (updated) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  return updated;
+}
+
+bootstrapCredentialsFromHash();
+
 export default function App() {
   const [profile, setProfile] = useState<CandidateProfile>(loadProfile);
   const [jobs, setJobs] = useState<JobTarget[]>(loadJobs);
@@ -80,6 +111,19 @@ export default function App() {
   const isFirstRender = useRef(true);
 
   useEffect(() => {
+    const handleHashConnect = () => {
+      if (bootstrapCredentialsFromHash()) {
+        setGeminiKey(loadApiKey());
+        setGithubPat(loadGitHubPat());
+        setGithubConfig(loadGitHubDbConfig());
+        setGmailClientId(loadGmailClientId());
+      }
+    };
+    window.addEventListener('hashchange', handleHashConnect);
+    return () => window.removeEventListener('hashchange', handleHashConnect);
+  }, []);
+
+  useEffect(() => {
     saveProfile(profile);
   }, [profile]);
 
@@ -102,6 +146,10 @@ export default function App() {
   useEffect(() => {
     saveGitHubPat(githubPat);
   }, [githubPat]);
+
+  useEffect(() => {
+    saveApiKey(geminiKey);
+  }, [geminiKey]);
 
   useEffect(() => {
     saveGmailClientId(gmailClientId);
@@ -154,7 +202,9 @@ export default function App() {
   };
 
   const handleSaveApiKey = () => {
-    saveApiKey(geminiKey);
+    const clean = geminiKey.trim();
+    if (clean !== geminiKey) setGeminiKey(clean);
+    saveApiKey(clean);
     setKeySaved(true);
     setTimeout(() => setKeySaved(false), 2000);
   };
