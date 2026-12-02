@@ -26,11 +26,14 @@ const GMAIL_SCOPES =
 const GMAIL_CLIENT_ID_STORAGE = 'talentpulse_gmail_client_id';
 const GMAIL_SESSION_STORAGE = 'talentpulse_gmail_session';
 
+export const DEFAULT_GMAIL_CLIENT_ID =
+  '375608840757-3sa66sbq6laopbspk6p5ljjruinjk5q1.apps.googleusercontent.com';
+
 export function loadGmailClientId(): string {
   try {
-    return localStorage.getItem(GMAIL_CLIENT_ID_STORAGE) || '';
+    return localStorage.getItem(GMAIL_CLIENT_ID_STORAGE) || DEFAULT_GMAIL_CLIENT_ID;
   } catch {
-    return '';
+    return DEFAULT_GMAIL_CLIENT_ID;
   }
 }
 

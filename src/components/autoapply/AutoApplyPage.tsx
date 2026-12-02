@@ -36,6 +36,8 @@ import {
   type GmailSession
 } from '../../lib/gmailSync';
 import { generateOutreachWithAi } from '../../lib/outreachTemplates';
+import { matchJobSkillsDeterministic } from '../../lib/atsEngine';
+import { auditTextForAiTells } from '../../lib/deAiAuditor';
 
 interface AutoApplyPageProps {
   initialQuery?: string;
@@ -57,8 +59,18 @@ interface BatchQueueItem {
   job: SyncedJobListing;
   hrEmail?: string;
   pitch: string;
+  matchedSkills: string[];
+  humanScore: number;
   status: 'sent-gmail' | 'queued-portal' | 'applied-portal' | 'error';
   detail: string;
+}
+
+interface AgentPipelineState {
+  phase: 'idle' | 'syncing' | 'matching' | 'drafting' | 'sending' | 'done' | 'error';
+  label: string;
+  detail: string;
+  currentJob?: string;
+  progress?: { done: number; total: number };
 }
 
 export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
@@ -106,9 +118,14 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
   const [gmailBusy, setGmailBusy] = useState(false);
   const [gmailNotice, setGmailNotice] = useState<string | null>(null);
 
-  // Batch Auto Apply Runner
+  // Batch Auto Apply Runner & Live Agent Telemetry
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
+  const [agentState, setAgentState] = useState<AgentPipelineState>({
+    phase: 'idle',
+    label: 'Idle — Agent Ready',
+    detail: 'Experience & Education locked. Select jobs or click Auto Apply Selected to run.'
+  });
 
   // New saved answer form
   const [newQ, setNewQ] = useState('');
@@ -122,6 +139,11 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
 
   const handleSyncJobs = async (forceRefresh = false) => {
     setSyncing(true);
+    setAgentState({
+      phase: 'syncing',
+      label: 'Fetching Market Feeds',
+      detail: 'Querying Remotive, Arbeitnow, Jobicy + India catalog...'
+    });
     const res = await syncLiveJobsFeed(filters.query || 'python', forceRefresh);
     setListings(res.jobs);
     setSyncMeta({
@@ -131,6 +153,11 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
       syncSlot: res.syncSlot
     });
     setSyncing(false);
+    setAgentState({
+      phase: 'idle',
+      label: 'Idle — Feed Synced',
+      detail: `Loaded ${res.jobs.length} roles (${res.sourceSummary}). Ready to match skills & draft De-AI applications.`
+    });
   };
 
   useEffect(() => {
@@ -243,9 +270,75 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     setJobs((prev) => [entry, ...prev]);
   };
 
-  const handleApplyOne = (listing: SyncedJobListing) => {
-    trackJob(listing, 'Applied');
-    setApplyBanner(`Applied & tracked in Job Tracker: ${listing.title} (${listing.company})`);
+  const buildTailoredPitchForJob = async (job: SyncedJobListing) => {
+    const matchInfo = matchJobSkillsDeterministic(
+      profile,
+      job.skills,
+      `${job.title} ${job.description}`,
+      uploadedResume?.name || ''
+    );
+    const relevantProjects = profile.projects
+      .filter((p) =>
+        p.technologies.some((t) =>
+          matchInfo.matchedSkills.some((m) => m.toLowerCase().includes(t.toLowerCase()))
+        )
+      )
+      .slice(0, 2);
+    const projectNote =
+      relevantProjects.length > 0
+        ? `Relevant GitHub projects: ${relevantProjects.map((p) => `${p.name} (${p.link || p.technologies.join(', ')})`).join('; ')}.`
+        : `Verified GitHub work: ${profile.projects.slice(0, 2).map((p) => p.name).join(', ')}.`;
+
+    const summaryContext = `Locked Verified History: ${profile.experience
+      .map((e) => `${e.role} at ${e.company} (${e.startDate}-${e.endDate})`)
+      .join(' & ')}. Matched Skills: ${matchInfo.matchedSkills.join(', ')}. ${projectNote}`;
+
+    const outreach = await generateOutreachWithAi({
+      candidateName: profile.fullName,
+      candidateTitle: profile.headline,
+      candidateExperienceSummary: summaryContext,
+      targetCompany: job.company,
+      targetRole: job.title,
+      recipientName: 'Hiring Team',
+      recipientDesignation: 'Recruiting Team',
+      keyMetricOrAchievement:
+        'automated Python telemetry pipelines across 326+ KRONE assets and shipped Cloudflare/PostgreSQL portals',
+      framework: 'Direct Value Hook',
+      geminiKey
+    });
+
+    const audit = auditTextForAiTells(outreach.body);
+    return { outreach, matchInfo, humanScore: audit.score };
+  };
+
+  const handleApplyOne = async (listing: SyncedJobListing) => {
+    setAgentState({
+      phase: 'matching',
+      label: 'Tailoring Pitch & Opening Portal',
+      detail: `Matching relevant skills for ${listing.title} (${listing.company}) while keeping Experience & Education locked...`,
+      currentJob: `${listing.title} @ ${listing.company}`
+    });
+    const { outreach, matchInfo, humanScore } = await buildTailoredPitchForJob(listing);
+    navigator.clipboard?.writeText(outreach.body).catch(() => {});
+    trackJob(listing, 'Applied', `Applied with tailored De-AI pitch (${matchInfo.matchPercent}% skill match)`);
+    setBatchQueue((prev) => [
+      {
+        job: listing,
+        hrEmail: (hrEmails[listing.id] ?? listing.contactEmail ?? '').trim() || undefined,
+        pitch: outreach.body,
+        matchedSkills: matchInfo.matchedSkills,
+        humanScore,
+        status: 'applied-portal',
+        detail: `Opened portal & copied De-AI pitch (${matchInfo.matchPercent}% skill match, Human ${humanScore}/100)`
+      },
+      ...prev.filter((item) => item.job.id !== listing.id)
+    ]);
+    setAgentState({
+      phase: 'done',
+      label: `Applied — ${listing.company}`,
+      detail: `Marked Applied in Job Tracker & copied Human ${humanScore}/100 pitch for ${listing.title}.`
+    });
+    setApplyBanner(`Applied & tracked: ${listing.title} (${listing.company}) — Pitch copied to clipboard!`);
     if (listing.url && listing.url.startsWith('http')) {
       window.open(listing.url, '_blank', 'noopener,noreferrer');
     }
@@ -259,23 +352,39 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     setApplyBanner(null);
     const results: BatchQueueItem[] = [];
 
-    for (const job of picked) {
+    for (let i = 0; i < picked.length; i += 1) {
+      const job = picked[i];
       const targetEmail = (hrEmails[job.id] ?? job.contactEmail ?? '').trim();
-      const outreach = await generateOutreachWithAi({
-        candidateName: profile.fullName,
-        candidateTitle: profile.headline,
-        candidateExperienceSummary: 'Python automation, SQL pipelines, and telematics APIs at KRONE Agriculture India',
-        targetCompany: job.company,
-        targetRole: job.title,
-        recipientName: 'Hiring Team',
-        recipientDesignation: 'Recruiting Team',
-        keyMetricOrAchievement:
-          'automated telemetry pipelines processing 320+ assets and cut billing sync latency by 40%',
-        framework: 'Direct Value Hook',
-        geminiKey
+
+      setAgentState({
+        phase: 'matching',
+        label: `Matching Skills & Locking History (${i + 1}/${picked.length})`,
+        detail: `Using verified Experience + Education (Locked) and selecting GitHub projects for ${job.title}`,
+        currentJob: `${job.title} @ ${job.company}`,
+        progress: { done: i, total: picked.length }
+      });
+
+      const { outreach, matchInfo, humanScore } = await buildTailoredPitchForJob(job);
+
+      setAgentState({
+        phase: 'drafting',
+        label: `Drafted Human Email (/no_ai_writing ${humanScore}/100)`,
+        detail: `Matched: ${matchInfo.matchedSkills.slice(0, 4).join(', ')} | WP:AISIGNS checked`,
+        currentJob: `${job.title} @ ${job.company}`,
+        progress: { done: i, total: picked.length }
       });
 
       if (targetEmail && gmailSession) {
+        setAgentState({
+          phase: 'sending',
+          label: `Sending via Gmail API (${i + 1}/${picked.length})`,
+          detail: `Dispatching from ${gmailSession.emailAddress} -> ${targetEmail}${
+            uploadedResume ? ` + ${uploadedResume.name}` : ''
+          }`,
+          currentJob: `${job.title} @ ${job.company}`,
+          progress: { done: i, total: picked.length }
+        });
+
         const res = await sendEmailViaGmailApi(gmailSession.accessToken, {
           to: targetEmail,
           subject: outreach.subject || `Application: ${job.title} - ${profile.fullName}`,
@@ -301,28 +410,38 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
             job,
             hrEmail: targetEmail,
             pitch: outreach.body,
+            matchedSkills: matchInfo.matchedSkills,
+            humanScore,
             status: 'sent-gmail',
-            detail: `Sent via Gmail API${uploadedResume ? ` + ${uploadedResume.name}` : ''} (${res.messageId || 'ok'})`
+            detail: `Sent via Gmail API${uploadedResume ? ` + ${uploadedResume.name}` : ''} (Human ${humanScore}/100)`
           });
         } else {
           results.push({
             job,
             hrEmail: targetEmail,
             pitch: outreach.body,
+            matchedSkills: matchInfo.matchedSkills,
+            humanScore,
             status: 'error',
             detail: `Gmail send error: ${res.error || 'failed'}`
           });
         }
       } else {
-        trackJob(job, 'Tailored', `Prepared tailored pitch via TalentPulse Auto Apply`);
+        trackJob(
+          job,
+          'Tailored',
+          `Tailored (${matchInfo.matchPercent}% match: ${matchInfo.matchedSkills.join(', ')}) — Ready for portal/email`
+        );
         results.push({
           job,
           hrEmail: targetEmail || undefined,
           pitch: outreach.body,
+          matchedSkills: matchInfo.matchedSkills,
+          humanScore,
           status: 'queued-portal',
           detail: targetEmail
-            ? 'Email ready — link Gmail above to auto-send or use Gmail Compose'
-            : 'External portal — pitch prepared & copied on click'
+            ? `Email ready (Human ${humanScore}/100) — link Gmail to auto-send or click Send in Gmail`
+            : `Portal pitch ready (${matchInfo.matchPercent}% skill match, Human ${humanScore}/100)`
         });
       }
     }
@@ -332,8 +451,14 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     setBatchRunning(false);
     const sentCount = results.filter((r) => r.status === 'sent-gmail').length;
     const queuedCount = results.filter((r) => r.status === 'queued-portal').length;
+    setAgentState({
+      phase: 'done',
+      label: `Completed (${picked.length}/${picked.length})`,
+      detail: `${sentCount} auto-sent via Gmail API · ${queuedCount} tailored in Ready Queue (Job Tracker updated).`,
+      progress: { done: picked.length, total: picked.length }
+    });
     setApplyBanner(
-      `Batch run finished: ${sentCount} auto-sent via Gmail API, ${queuedCount} prepared in your Ready-to-Submit Queue.`
+      `Batch run finished: ${sentCount} auto-sent via Gmail API, ${queuedCount} prepared with De-AI pitches in Ready Queue.`
     );
   };
 
@@ -386,8 +511,8 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     setNewA('');
   };
 
-  const isTracked = (listing: SyncedJobListing) =>
-    jobs.some(
+  const getTrackedJob = (listing: SyncedJobListing): JobTarget | undefined =>
+    jobs.find(
       (j) =>
         j.title.toLowerCase() === listing.title.toLowerCase() &&
         j.company.toLowerCase() === listing.company.toLowerCase()
@@ -498,15 +623,25 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                     Gmail Linked: {gmailSession.emailAddress}
                   </span>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={gmailBusy}
-                    onClick={handleConnectGmail}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] font-medium"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>{gmailBusy ? 'Connecting...' : 'Link Gmail (0029bishnoinaveen)'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={gmailBusy}
+                      onClick={handleConnectGmail}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] font-medium"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>{gmailBusy ? 'Connecting...' : 'Link Gmail (0029bishnoinaveen)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGmailSetup((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-full border border-[#e3e7e7] text-[11px] text-[#5b6b70] hover:bg-[#f4f6f6]"
+                      title="View or change Google OAuth Client ID"
+                    >
+                      OAuth ID
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -672,6 +807,48 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
             )}
           </div>
 
+          {/* Live Agent Pipeline State Console */}
+          <div
+            data-testid="agent-state-console"
+            className="rounded-2xl border border-[#e3e7e7] bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <span
+                className={`mt-1 w-2.5 h-2.5 rounded-full shrink-0 ${
+                  agentState.phase === 'idle'
+                    ? 'bg-[#8a979b]'
+                    : agentState.phase === 'done'
+                    ? 'bg-[#0f766e]'
+                    : agentState.phase === 'error'
+                    ? 'bg-[#b42318]'
+                    : 'bg-[#0fddcc] animate-pulse'
+                }`}
+              />
+              <div>
+                <div className="font-semibold text-[#1a3338] flex flex-wrap items-center gap-2">
+                  <span>Agent State: {agentState.label}</span>
+                  {agentState.progress && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#edf9f6] text-[#0f766e] font-mono text-[10px]">
+                      {agentState.progress.done}/{agentState.progress.total}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#5b6b70]">{agentState.detail}</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+              <span className="px-2 py-0.5 rounded-full bg-[#f4f6f6] text-[#3c4d52] border border-[#e3e7e7]">
+                History: Locked
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#edf9f6] text-[#0f766e] border border-[#a7f3d0]">
+                WP:AISIGNS Active
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#eef3fb] text-[#1e4f8a] border border-[#d6e4fa]">
+                OAuth: Pre-wired
+              </span>
+            </div>
+          </div>
+
           {applyBanner && (
             <div className="p-3 rounded-xl bg-[#e3f6ec] border border-[#d3f3df] text-xs text-[#14532d] flex items-center justify-between">
               <span className="font-medium">{applyBanner}</span>
@@ -732,8 +909,27 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
 
           <div className="space-y-3">
             {filteredJobs.map((job) => {
-              const tracked = isTracked(job);
+              const trackedJob = getTrackedJob(job);
               const effectiveEmail = hrEmails[job.id] ?? job.contactEmail ?? '';
+              const skillMatch = matchJobSkillsDeterministic(
+                profile,
+                job.skills,
+                `${job.title} ${job.description}`,
+                uploadedResume?.name || ''
+              );
+              const statusLabel =
+                trackedJob?.status === 'Identified'
+                  ? 'Bookmarked'
+                  : trackedJob?.status === 'Tailored'
+                  ? 'Pitch Tailored'
+                  : trackedJob?.status;
+              const statusBadgeClass =
+                trackedJob?.status === 'Applied' || trackedJob?.status === 'Outreach Sent' || trackedJob?.status === 'Interviewing'
+                  ? 'bg-[#d3f3df] text-[#14532d]'
+                  : trackedJob?.status === 'Tailored'
+                  ? 'bg-[#fef3c7] text-[#92400e]'
+                  : 'bg-[#eef3fb] text-[#1e4f8a]';
+
               return (
                 <div
                   key={job.id}
@@ -753,6 +949,9 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-[15px] font-semibold text-[#1a3338]">{job.title}</h3>
+                        <span className="px-2 py-0.5 rounded-full bg-[#e3f6ec] text-[#0f766e] text-[11px] font-semibold font-mono">
+                          {skillMatch.matchPercent}% Match
+                        </span>
                         <span className="px-2 py-0.5 rounded-full bg-[#eef3fb] text-[#1e4f8a] text-[11px] font-medium">
                           {job.source}
                         </span>
@@ -765,11 +964,23 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                       </div>
                       <p className="text-xs text-[#5b6b70] line-clamp-2 max-w-2xl">{job.description}</p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {job.skills.map((s) => (
-                          <span key={s} className="px-2 py-0.5 rounded-full bg-[#f4f6f6] text-[#3c4d52] text-[11px]">
-                            {s}
-                          </span>
-                        ))}
+                        {job.skills.map((s) => {
+                          const isMatched = skillMatch.matchedSkills.some(
+                            (m) => m.toLowerCase() === s.toLowerCase()
+                          );
+                          return (
+                            <span
+                              key={s}
+                              className={`px-2 py-0.5 rounded-full text-[11px] ${
+                                isMatched
+                                  ? 'bg-[#edf9f6] border border-[#a7f3d0] text-[#0f766e] font-medium'
+                                  : 'bg-[#f4f6f6] text-[#3c4d52]'
+                              }`}
+                            >
+                              {s}
+                            </span>
+                          );
+                        })}
                         <input
                           type="email"
                           aria-label={`Recruiter email for ${job.title}`}
@@ -783,10 +994,10 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 pl-7 md:pl-0">
-                    {tracked ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#d3f3df] text-[#14532d] text-xs font-medium">
+                    {trackedJob ? (
+                      <span className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium ${statusBadgeClass}`}>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Tracked
+                        {statusLabel}
                       </span>
                     ) : (
                       <button

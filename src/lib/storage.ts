@@ -9,77 +9,107 @@ import { DEFAULT_GITHUB_DB_CONFIG, type GitHubDbConfig } from './githubDatabase'
 
 export const INITIAL_CANDIDATE_PROFILE: CandidateProfile = {
   fullName: 'Naveen Bishnoi',
-  headline: 'AI Systems & Cloud Automation Engineer | Python & SQL Pipelines | BCA 2026',
-  location: 'Gurugram, Haryana, India',
+  headline: 'AI Systems & Cloud Backend Automation Engineer | Python & SQL Pipelines | BCA 2026',
+  location: 'Punjab / Delhi NCR, India',
   email: '0029bishnoinaveen@gmail.com',
   phone: '+91 9478334329',
   linkedin: 'https://www.linkedin.com/in/naveen-bishnoi-b1695430b/',
   github: 'https://github.com/BishnoiNaveen',
-  summary: 'Automation engineer with hands-on production experience designing backend workflows, SQL database pipelines, and telematics systems at KRONE Agriculture India. Proficient in Python, REST APIs, and automated cloud services. Holds IBM Python for Data Science and Deloitte Data Analytics certifications.',
+  summary:
+    'AI Systems and Cloud Backend Automation Engineer shipping Python data pipelines, Cloudflare Workers portals, and 3NF PostgreSQL/MySQL schemas across 326+ distributed field assets at KRONE Agriculture India. Holds IBM Python for Data Science and Deloitte Data Analytics credentials.',
   skills: {
-    languages: ['Python', 'SQL', 'C99', 'JavaScript', 'TypeScript'],
-    frameworks: ['Pandas', 'NumPy', 'Flask', 'FastAPI', 'Next.js'],
-    databases: ['PostgreSQL', 'MySQL', 'Supabase', 'Redis'],
-    tools: ['Git', 'Docker', 'Power BI', 'Postman', 'Linux Bash'],
-    cloud: ['Cloudflare Workers', 'AWS S3', 'REST APIs', 'SocketCAN']
+    languages: ['Python', 'JavaScript (ES6+)', 'TypeScript', 'SQL', 'C/C++', 'Java', 'PHP', 'Bash'],
+    frameworks: ['Next.js', 'React', 'Prisma ORM', 'pandas', 'NumPy', 'Tailwind CSS'],
+    databases: ['PostgreSQL', 'MySQL', 'SQLite', 'Supabase', '3NF Schema Normalization', 'ACID Transactions'],
+    tools: ['Agentic LLM Workflows', 'Structured JSON Pipelines', 'SocketCAN Telematics', 'Git', 'Postman'],
+    cloud: ['Cloudflare Workers (Edge)', 'Node.js', 'Express.js', 'RESTful APIs', 'Supabase Edge']
   },
   experience: [
     {
       id: 'exp-1',
       role: 'AI Systems & Cloud Backend Automation Engineer',
       company: 'KRONE Agriculture India Pvt. Ltd.',
-      location: 'Gurugram, India',
+      location: 'Punjab / Gurugram, India',
       startDate: '07/2026',
       endDate: 'Present',
       current: true,
       bullets: [
-        'Engineered automated backend data pipelines in Python and PostgreSQL, processing telemetry records across 320+ distributed assets.',
-        'Integrated 199+ Fieldy FSM microservice REST endpoints, eliminating manual operational bottlenecks and accelerating billing reconciliation.',
-        'Developed KIN OneHub intranet portal on Cloudflare Workers and Supabase, cutting daily administrative ticket handling time by 40%.',
-        'Built automated real-time alerts and GPS asset tracking handlers using SocketCAN telematics protocols.'
+        'Engineered automated enterprise billing portal (billing.kroneindia.com) for machinery across clients including Reliance Industries and VERBIO, automating tax invoices with HSN 998599, 18% IGST, and cryptographic double-billing prevention.',
+        'Built and deployed internal employee portal (KIN OneHub) on Cloudflare Workers edge runtime with Supabase PostgreSQL and automated cloud storage for service dispatch and operational logs.',
+        'Integrated Fieldy FSM cloud microservices across 199+ REST endpoints; developed live Telematics View tracking real-time GPS navigation and 50Hz SocketCAN telemetry across 326+ commercial agricultural assets.',
+        'Built automated Python (pandas, NumPy) reporting pipeline reconciling 520+ field service jobs and 350+ historical records with 100% financial audit accuracy.',
+        'Designed structured JSON data extraction workflows for Hindi/English field service notes, increasing data ingestion throughput.'
       ]
     },
     {
       id: 'exp-2',
-      role: 'Software Developer & Technical Systems Associate',
-      company: 'Venturea Privus',
-      location: 'India',
-      startDate: '01/2025',
-      endDate: '06/2026',
+      role: 'Software Developer & AI Intern',
+      company: 'ITTECHXPERT',
+      location: 'Abohar, Punjab',
+      startDate: '06/2025',
+      endDate: '07/2025',
       current: false,
       bullets: [
-        'Designed database schemas and stored procedures in MySQL for customer reporting dashboards.',
-        'Wrote automated Python batch scripts to clean and export monthly financial ledgers.',
-        'Conducted code audits and performance profiling, improving SQL query response times by 35%.'
+        'Developed modular frontend and backend application features using Java, PHP, MySQL, and HTML5/CSS3 for client business systems.',
+        'Designed normalized 3NF MySQL database tables and executed optimized SQL queries for customer invoicing and account ledgers.'
       ]
     }
   ],
   education: [
     {
       id: 'edu-1',
-      degree: 'Bachelor of Computer Applications (BCA)',
-      institution: 'Panjab University / DAV College Abohar',
-      location: 'Punjab, India',
-      graduationDate: '2026'
+      degree: 'Bachelor of Computer Applications (BCA) – Final Year (Batch 2026)',
+      institution: 'DAV College Abohar (Panjab University)',
+      location: 'Abohar, Punjab',
+      graduationDate: '2023 – 2026'
+    },
+    {
+      id: 'edu-2',
+      degree: 'Senior Secondary (Class XII, PSEB: 81%) & Secondary School (Class X, PSEB: 93% Distinction)',
+      institution: 'Punjab School Education Board (PSEB)',
+      location: 'Abohar, Punjab',
+      graduationDate: '2019 – 2023'
     }
   ],
   certifications: [
-    'IBM: Python for Data Science (Cred ID: ea12611d-75c0-4282-8bf5-baaf48aa0cca)',
-    'Deloitte: Data Analytics & Forensic Technology (Cred ID: 68b9914a675caa305d2244be)'
+    'Python for Data Science – IBM (Credly Badge ID: ea12611d-75c0-4282-8bf5-baaf48aa0cca) 09/2026',
+    'Data Analytics Job Simulation – Deloitte / Forage (Verification Code: 68b9914a675caa305d2244be) 07/2026'
   ],
   projects: [
     {
       id: 'proj-1',
       name: 'KRONE Billing & Telematics Engine',
-      description: 'Production billing and machine telemetry automation platform operating at billing.kroneindia.com.',
+      description: 'Enterprise billing and 50Hz SocketCAN telemetry automation engine at billing.kroneindia.com.',
       technologies: ['Python', 'PostgreSQL', 'SocketCAN', 'Cloudflare Workers'],
       link: 'https://billing.kroneindia.com'
     },
     {
       id: 'proj-2',
       name: 'Smart Task & Reminder System',
-      description: 'Full-stack task intelligence and reminder engine built with Next.js and Supabase.',
-      technologies: ['TypeScript', 'Next.js', 'PostgreSQL', 'Tailwind CSS']
+      description: 'Full-stack task workflow manager and intelligent reminder engine built with Next.js, JavaScript, and PostgreSQL.',
+      technologies: ['TypeScript', 'JavaScript', 'Next.js', 'PostgreSQL', 'Tailwind CSS'],
+      link: 'https://github.com/BishnoiNaveen/smart-task-system'
+    },
+    {
+      id: 'proj-3',
+      name: 'Gas Agency Management System (GAMS)',
+      description: 'C-based and web-deployed Gas Agency Management System managing customers, LPG inventory, delivery, GST billing, CSV reports, and admin dashboard.',
+      technologies: ['C', 'JavaScript', 'CSV Reporting', 'HTML5'],
+      link: 'https://bishnoinaveen.github.io/gas-agency-management-system/'
+    },
+    {
+      id: 'proj-4',
+      name: 'TalentPulse AI Career Platform',
+      description: 'Single-column ATS optimizer, De-AI humanizer, job sync, and Gmail OAuth outreach platform.',
+      technologies: ['TypeScript', 'React', 'Vite', 'Gemini AI', 'Gmail OAuth'],
+      link: 'https://bishnoinaveen.github.io/talentpulse-ai/'
+    },
+    {
+      id: 'proj-5',
+      name: 'AgriBridge India Platform',
+      description: 'Precision farm machinery and biofuel clean energy B2B portal engineered for Indian agritech operations.',
+      technologies: ['HTML5', 'Tailwind CSS', 'JavaScript'],
+      link: 'https://github.com/BishnoiNaveen/agribridge-india'
     }
   ]
 };
@@ -148,17 +178,59 @@ const API_KEY_STORAGE = 'talentpulse_gemini_key';
 const GITHUB_DB_CONFIG_KEY = 'talentpulse_github_db_config';
 const GITHUB_DB_PAT_KEY = 'talentpulse_github_db_pat';
 
+export function migrateProfileData(parsed: CandidateProfile): {
+  profile: CandidateProfile;
+  changed: boolean;
+} {
+  let changed = false;
+  let next: CandidateProfile = { ...parsed };
+
+  if (next.github === 'https://github.com/0029bishnoinaveen') {
+    next.github = 'https://github.com/BishnoiNaveen';
+    changed = true;
+  }
+
+  const hasStaleVenturea = (next.experience || []).some((e) =>
+    e.company.toLowerCase().includes('venturea')
+  );
+  const kroneExp = (next.experience || []).find((e) =>
+    e.company.toLowerCase().includes('krone')
+  );
+  if (hasStaleVenturea || !kroneExp || kroneExp.bullets.length < 5) {
+    next.experience = INITIAL_CANDIDATE_PROFILE.experience;
+    changed = true;
+  }
+
+  if (!next.education || next.education.length < 2) {
+    next.education = INITIAL_CANDIDATE_PROFILE.education;
+    changed = true;
+  }
+
+  const existingProjectNames = new Set(
+    (next.projects || []).map((p) => p.name.toLowerCase())
+  );
+  const missingProjects = INITIAL_CANDIDATE_PROFILE.projects.filter(
+    (p) => !existingProjectNames.has(p.name.toLowerCase())
+  );
+  if (missingProjects.length > 0) {
+    next.projects = [...(next.projects || []), ...missingProjects];
+    changed = true;
+  }
+
+  return { profile: next, changed };
+}
+
 export function loadProfile(): CandidateProfile {
   if (typeof window === 'undefined') return INITIAL_CANDIDATE_PROFILE;
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return INITIAL_CANDIDATE_PROFILE;
     const parsed = JSON.parse(raw) as CandidateProfile;
-    if (parsed.github === 'https://github.com/0029bishnoinaveen') {
-      parsed.github = 'https://github.com/BishnoiNaveen';
-      localStorage.setItem(PROFILE_KEY, JSON.stringify(parsed));
+    const { profile, changed } = migrateProfileData(parsed);
+    if (changed) {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
     }
-    return parsed;
+    return profile;
   } catch {
     return INITIAL_CANDIDATE_PROFILE;
   }

@@ -131,6 +131,34 @@ export const DE_AI_RULES: BannedPhraseRule[] = [
   }
 ];
 
+export function sanitizeAiText(text: string): string {
+  if (!text) return '';
+  let out = text
+    .replace(/\u2014/g, ' - ')
+    .replace(/\u2013/g, '-')
+    .replace(/\bspearheaded\b/gi, 'led')
+    .replace(/\bleveraged\b/gi, 'used')
+    .replace(/\borchestrated\b/gi, 'coordinated')
+    .replace(/\bfostered\b/gi, 'supported')
+    .replace(/\bdelved?\b/gi, 'analyzed')
+    .replace(/\bpivotal\b/gi, 'key')
+    .replace(/\bcrucial\b/gi, 'critical')
+    .replace(/\btapestry\b/gi, 'system')
+    .replace(/\btestament to\b/gi, 'demonstrates')
+    .replace(/\bcutting-edge\b/gi, 'production')
+    .replace(/\bseamlessly\b/gi, 'directly')
+    .replace(/\bseamless\b/gi, 'automated')
+    .replace(/\bresults-driven\b/gi, 'focused')
+    .replace(/\bpassionate about\b/gi, 'focused on')
+    .replace(/\bnot only\s+([^,]+),\s+but\s+also\b/gi, '$1 and')
+    .replace(/,\s*thereby\s+(?:ensuring|maximizing|fostering|driving|enhancing)\b[^.!?\n]*/gi, '')
+    .replace(/,\s*resulting in improved efficiency\b/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;!?])/g, '$1');
+
+  return out.trim();
+}
+
 export function auditTextForAiTells(text: string): {
   score: number; // 0 to 100 (100 = 100% human-grade, 0 = pure AI slop)
   flags: Array<{

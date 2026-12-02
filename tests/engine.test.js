@@ -223,3 +223,55 @@ test('Job Sync contact email extraction skips placeholder domains and returns HR
   );
   assert.equal(extract('No email present here'), undefined);
 });
+
+// Test 10: Real De-AI Humanizer module import & sanitizeAiText verification
+test('De-AI module sanitizeAiText removes WP:AISIGNS phrases, negative parallelism, and em-dashes', async () => {
+  const deAiUrl = new URL('../src/lib/deAiAuditor.ts', import.meta.url);
+  const { sanitizeAiText, auditTextForAiTells } = await import(deAiUrl.href);
+
+  const dirty =
+    'Spearheaded cutting-edge systems — not only fast, but also leveraged for Python telemetry, thereby ensuring optimal efficiency.';
+  const cleaned = sanitizeAiText(dirty);
+  const audit = auditTextForAiTells(cleaned);
+
+  assert.equal(cleaned.includes('—'), false, 'Em-dashes must be removed');
+  assert.equal(/spearheaded|leveraged|cutting-edge|not only/i.test(cleaned), false, 'Banned AI tells must be replaced');
+  assert.equal(audit.score, 100, `Sanitized output must score 100/100 human, got ${audit.score}`);
+});
+
+// Test 11: Default Gmail OAuth Client ID wired in gmailSync.ts
+test('gmailSync.ts exports user OAuth Client ID as fallback default', () => {
+  const content = fs.readFileSync(path.join(SRC_DIR, 'lib', 'gmailSync.ts'), 'utf8');
+  assert.equal(
+    content.includes('375608840757-3sa66sbq6laopbspk6p5ljjruinjk5q1.apps.googleusercontent.com'),
+    true,
+    'Google OAuth Web Client ID must be wired in gmailSync.ts'
+  );
+  assert.equal(content.includes('DEFAULT_GMAIL_CLIENT_ID'), true);
+});
+
+// Test 12: Verified Resume & GitHub Projects in storage.ts (zero fabricated history in INITIAL_CANDIDATE_PROFILE)
+test('storage.ts holds verified ITTECHXPERT, 5 KRONE bullets, Class XII/X education, and real GitHub repos', () => {
+  const content = fs.readFileSync(path.join(SRC_DIR, 'lib', 'storage.ts'), 'utf8');
+  const initialProfileSection = content.split('export const INITIAL_JOB_TARGETS')[0];
+  assert.equal(initialProfileSection.includes('ITTECHXPERT'), true);
+  assert.equal(initialProfileSection.toLowerCase().includes('venturea'), false, 'Fabricated Venturea company must be removed from INITIAL_CANDIDATE_PROFILE');
+  assert.equal(content.includes('HSN 998599'), true);
+  assert.equal(content.includes('Class XII, PSEB: 81%'), true);
+  assert.equal(content.includes('Gas Agency Management System (GAMS)'), true);
+  assert.equal(content.includes('Smart Task & Reminder System'), true);
+  assert.equal(content.includes('migrateProfileData'), true);
+});
+
+// Test 13: Locked Resume Sections + Auto Apply Live Agent State & Real Status Badges
+test('ResumeBuilder locks experience/education and AutoApply renders exact statuses & agent state', () => {
+  const rb = fs.readFileSync(path.join(SRC_DIR, 'components', 'resume', 'ResumeBuilder.tsx'), 'utf8');
+  const aa = fs.readFileSync(path.join(SRC_DIR, 'components', 'autoapply', 'AutoApplyPage.tsx'), 'utf8');
+
+  assert.equal(rb.includes('experience: true') && rb.includes('education: true'), true);
+  assert.equal(rb.includes('Sync Projects from GitHub'), true);
+  assert.equal(aa.includes('agent-state-console'), true);
+  assert.equal(aa.includes('getTrackedJob'), true);
+  assert.equal(aa.includes('matchJobSkillsDeterministic'), true);
+  assert.equal(/\n\s*Tracked\s*\n/.test(aa), false, 'Generic static "Tracked" label must be replaced with exact statuses');
+});

@@ -1,5 +1,6 @@
 import type { OutreachDraft } from '../types';
 import { callGeminiApi } from './geminiClient';
+import { sanitizeAiText } from './deAiAuditor';
 
 export function generateColdOutreach(params: {
   candidateName: string;
@@ -180,6 +181,7 @@ export async function generateOutreachWithAi(params: {
   const prompt = [
     `Write a ${params.framework} message for ${params.candidateName} (${params.candidateTitle}) to ${params.recipientName} (${params.recipientDesignation}) at ${params.targetCompany} for role "${params.targetRole}".`,
     `Verified facts only: ${params.candidateExperienceSummary}. Key achievement: ${params.keyMetricOrAchievement}.`,
+    `STRICT /no_ai_writing (WP:AISIGNS) RULES: Plain Indian professional English. Short direct sentences. ZERO banned words (no spearheaded, leveraged, orchestrated, fostered, delve, pivotal, crucial, tapestry, testament to, cutting-edge, seamless, results-driven, passionate about, "not only... but also", or em-dashes).`,
     maxCharsRule,
     params.framework !== 'WhatsApp Quick Note'
       ? 'Return valid JSON with {"subject": string, "body": string}.'
@@ -191,20 +193,22 @@ export async function generateOutreachWithAi(params: {
     apiKey: params.geminiKey,
     forceRegenerate: params.forceRegenerate,
     jsonMode: true,
-    temperature: 0.3
+    temperature: 0.25
   });
 
   if (res.isLiveAi && res.text) {
     try {
       const parsed = JSON.parse(res.text) as { subject?: string; body?: string };
       if (parsed.body) {
+        const sanitizedBody = sanitizeAiText(parsed.body);
+        const sanitizedSubject = sanitizeAiText(parsed.subject || baseline.subject || '');
         const finalBody =
           params.framework === 'Concise InMail (<300 Chars)'
-            ? parsed.body.slice(0, 295)
-            : parsed.body;
+            ? sanitizedBody.slice(0, 295)
+            : sanitizedBody;
         return {
           ...baseline,
-          subject: parsed.subject || baseline.subject,
+          subject: sanitizedSubject || baseline.subject,
           body: finalBody,
           charCount: finalBody.length,
           source: res.fromCache ? 'cache' : 'gemini'
@@ -215,5 +219,9 @@ export async function generateOutreachWithAi(params: {
     }
   }
 
-  return baseline;
+  return {
+    ...baseline,
+    subject: baseline.subject ? sanitizeAiText(baseline.subject) : baseline.subject,
+    body: sanitizeAiText(baseline.body)
+  };
 }

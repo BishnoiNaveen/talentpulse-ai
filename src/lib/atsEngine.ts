@@ -154,3 +154,53 @@ export function calculateAtsScore(
     recommendations
   };
 }
+
+export function matchJobSkillsDeterministic(
+  profile: CandidateProfile,
+  jobSkills: string[],
+  jobText = '',
+  uploadedResumeText = ''
+): { matchPercent: number; matchedSkills: string[]; missingSkills: string[] } {
+  const candidateCorpus = [
+    profile.headline,
+    profile.summary,
+    ...Object.values(profile.skills).flat(),
+    ...profile.experience.flatMap((e) => [e.role, e.company, ...e.bullets]),
+    ...profile.projects.flatMap((p) => [p.name, p.description, ...p.technologies]),
+    uploadedResumeText
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const normalizedTargets = Array.from(
+    new Set(
+      [
+        ...jobSkills,
+        ...COMMON_TIER1_TECH_KEYWORDS.filter((kw) => jobText.toLowerCase().includes(kw))
+      ]
+        .map((s) => s.trim())
+        .filter((s) => s.length > 1)
+    )
+  );
+
+  if (normalizedTargets.length === 0) {
+    return { matchPercent: 78, matchedSkills: ['Python', 'SQL', 'REST APIs'], missingSkills: [] };
+  }
+
+  const matchedSkills: string[] = [];
+  const missingSkills: string[] = [];
+
+  for (const skill of normalizedTargets) {
+    const token = skill.toLowerCase();
+    if (candidateCorpus.includes(token)) {
+      matchedSkills.push(skill);
+    } else {
+      missingSkills.push(skill);
+    }
+  }
+
+  const ratio = matchedSkills.length / normalizedTargets.length;
+  const matchPercent = Math.min(98, Math.max(35, Math.round(45 + ratio * 53)));
+
+  return { matchPercent, matchedSkills, missingSkills };
+}

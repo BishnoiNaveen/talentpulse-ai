@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { PenLine, Copy, Check, RefreshCw, Sparkles, Download, Zap } from 'lucide-react';
 import type { CandidateProfile } from '../../types';
 import { callGeminiApi } from '../../lib/geminiClient';
-import { auditTextForAiTells } from '../../lib/deAiAuditor';
+import { auditTextForAiTells, sanitizeAiText } from '../../lib/deAiAuditor';
 
 interface CoverLetterPageProps {
   profile: CandidateProfile;
@@ -45,10 +45,10 @@ ${profile.linkedin}`;
 
     if (geminiKey.trim()) {
       const prompt = [
-        `Write a concise, plain-English cover letter (180-230 words) for ${profile.fullName} applying for "${role}" at "${company}".`,
+        `Write a concise, plain-English cover letter (170-220 words) for ${profile.fullName} applying for "${role}" at "${company}".`,
         `JOB DESCRIPTION: ${jdText || role}`,
-        `CANDIDATE FACTS ONLY: Headline=${profile.headline}. Experience=${profile.experience.map((e) => `${e.role} at ${e.company}: ${e.bullets.join('; ')}`).join(' | ')}. Certs=${profile.certifications.join('; ')}. Contact=${profile.email}, ${profile.phone}.`,
-        `Rules: Plain human Indian professional English. Zero buzzwords or AI filler. Return ONLY the cover letter text.`
+        `LOCKED VERIFIED FACTS ONLY (do not alter companies, roles, or dates): Headline=${profile.headline}. Experience=${profile.experience.map((e) => `${e.role} at ${e.company} (${e.startDate}-${e.endDate}): ${e.bullets.join('; ')}`).join(' | ')}. Education=${profile.education.map((ed) => `${ed.degree} - ${ed.institution}`).join('; ')}. Projects=${profile.projects.slice(0, 4).map((p) => `${p.name} (${p.technologies.join(', ')})`).join('; ')}. Certs=${profile.certifications.join('; ')}. Contact=${profile.email}, ${profile.phone}.`,
+        `Rules: Enforce /no_ai_writing (WP:AISIGNS). Plain human Indian professional English. Highlight ONLY skills and GitHub projects relevant to the Job Description. Zero AI buzzwords (no spearheaded, leveraged, orchestrated, fostered, delve, pivotal, crucial, tapestry, seamless, results-driven, passionate about, em-dashes). Return ONLY the cover letter text.`
       ].join('\n\n');
 
       const res = await callGeminiApi(prompt, {
@@ -59,15 +59,16 @@ ${profile.linkedin}`;
       });
 
       if (res.isLiveAi && res.text) {
-        const audit = auditTextForAiTells(res.text);
-        setLetterText(res.text);
+        const cleaned = sanitizeAiText(res.text);
+        const audit = auditTextForAiTells(cleaned);
+        setLetterText(cleaned);
         setMeta({ fromCache: res.fromCache, modelUsed: res.modelUsed, humanScore: audit.score });
         setLoading(false);
         return;
       }
     }
 
-    const fallback = buildDeterministicLetter();
+    const fallback = sanitizeAiText(buildDeterministicLetter());
     const audit = auditTextForAiTells(fallback);
     setLetterText(fallback);
     setMeta({ fromCache: false, modelUsed: 'deterministic-local', humanScore: audit.score });

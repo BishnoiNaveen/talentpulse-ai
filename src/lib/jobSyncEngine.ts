@@ -137,7 +137,7 @@ export async function syncLiveJobsFeed(
 }> {
   const cleanQuery = query.trim().toLowerCase() || 'python';
   const syncSlot = getDailySyncSlot();
-  const cacheKey = `jobs_${syncSlot}_${cleanQuery}`;
+  const cacheKey = `v2_jobs_${syncSlot}_${cleanQuery}`;
 
   if (!forceRefresh) {
     const cached = getCachedResult<{
