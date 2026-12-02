@@ -164,3 +164,18 @@ test('AI Cache hash deduplicates identical prompts and distinguishes distinct pr
   assert.equal(h1, h2, 'Identical inputs must produce identical cache keys');
   assert.notEqual(h1, h3, 'Different inputs must produce distinct cache keys');
 });
+
+// Test 7: Twice-Daily Market Sync Slot (Morning AM + Evening PM = 2x/day)
+test('Twice-daily market sync slot switches strictly between AM and PM', () => {
+  const getDailySyncSlot = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const period = date.getHours() < 14 ? 'AM' : 'PM';
+    return `${year}-${month}-${day}-${period}`;
+  };
+  assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 9, 0)), '2026-12-02-AM');
+  assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 13, 59)), '2026-12-02-AM');
+  assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 15, 30)), '2026-12-02-PM');
+  assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 21, 0)), '2026-12-02-PM');
+});

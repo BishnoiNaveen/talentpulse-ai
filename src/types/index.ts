@@ -158,7 +158,7 @@ export interface SyncedJobListing {
   workplace: 'Remote' | 'Hybrid' | 'On-site';
   level: 'Entry / Fresher' | 'Mid-Level' | 'Senior';
   postedAt: string;
-  source: 'Remotive' | 'Arbeitnow' | 'LinkedIn' | 'Naukri' | 'IIMJobs' | 'Company Portal';
+  source: 'Remotive' | 'Arbeitnow' | 'Jobicy' | 'LinkedIn' | 'Naukri' | 'IIMJobs' | 'Company Portal';
   url: string;
   skills: string[];
   salary?: string;

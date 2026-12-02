@@ -1,7 +1,19 @@
 import type { SyncedJobListing } from '../types';
 import { getCachedResult, setCachedResult } from './aiCache';
 
-const JOB_SYNC_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes non-AI HTTP cache
+const JOB_SYNC_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12h window: Morning (AM) + Evening (PM) = 2x/day
+
+/**
+ * Deterministic twice-daily sync slot key (Morning before 14:00 local, Evening 14:00+).
+ * Guarantees at most 2 automatic market API syncs per day unless manually forced.
+ */
+export function getDailySyncSlot(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const period = date.getHours() < 14 ? 'AM' : 'PM';
+  return `${year}-${month}-${day}-${period}`;
+}
 
 export interface JobSearchFilters {
   query: string;
@@ -109,16 +121,19 @@ export async function syncLiveJobsFeed(
   fromCache: boolean;
   liveFetchedCount: number;
   syncedAt: string;
+  syncSlot: string;
   sourceSummary: string;
 }> {
-  const cleanQuery = query.trim().toLowerCase() || 'data';
-  const cacheKey = `jobs_${cleanQuery}`;
+  const cleanQuery = query.trim().toLowerCase() || 'python';
+  const syncSlot = getDailySyncSlot();
+  const cacheKey = `jobs_${syncSlot}_${cleanQuery}`;
 
   if (!forceRefresh) {
     const cached = getCachedResult<{
       jobs: SyncedJobListing[];
       liveFetchedCount: number;
       syncedAt: string;
+      syncSlot: string;
       sourceSummary: string;
     }>('job_sync', cacheKey);
 
@@ -132,7 +147,7 @@ export async function syncLiveJobsFeed(
 
   // 1. Remotive Public Remote Jobs API (CORS-enabled, 0 auth, 0 AI)
   try {
-    const remotiveUrl = `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(cleanQuery)}&limit=12`;
+    const remotiveUrl = `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(cleanQuery)}&limit=15`;
     const res = await fetch(remotiveUrl);
     if (res.ok) {
       const data = (await res.json()) as {
@@ -151,7 +166,7 @@ export async function syncLiveJobsFeed(
       };
       const items = data.jobs || [];
       sourcesHit.push(`Remotive (${items.length})`);
-      for (const j of items.slice(0, 10)) {
+      for (const j of items.slice(0, 15)) {
         liveJobs.push({
           id: `remotive-${j.id}`,
           title: j.title,
@@ -194,9 +209,16 @@ export async function syncLiveJobsFeed(
       const matched = (data.data || [])
         .filter((j) => {
           const hay = `${j.title} ${j.company_name} ${(j.tags || []).join(' ')}`.toLowerCase();
-          return hay.includes(cleanQuery) || hay.includes('python') || hay.includes('data') || hay.includes('developer');
+          return (
+            hay.includes(cleanQuery) ||
+            hay.includes('python') ||
+            hay.includes('data') ||
+            hay.includes('developer') ||
+            hay.includes('engineer') ||
+            hay.includes('analyst')
+          );
         })
-        .slice(0, 8);
+        .slice(0, 12);
       sourcesHit.push(`Arbeitnow (${matched.length})`);
       for (const j of matched) {
         liveJobs.push({
@@ -218,15 +240,76 @@ export async function syncLiveJobsFeed(
       }
     }
   } catch {
+    // Non-fatal: continue with next feed
+  }
+
+  // 3. Jobicy Public Remote Tech Feed (CORS-enabled, 0 auth, 0 AI)
+  try {
+    const jobicyRes = await fetch('https://jobicy.com/api/v2/remote-jobs?count=20');
+    if (jobicyRes.ok) {
+      const data = (await jobicyRes.json()) as {
+        jobs?: Array<{
+          id: number;
+          url: string;
+          jobTitle: string;
+          companyName: string;
+          jobGeo?: string;
+          jobLevel?: string;
+          jobExcerpt?: string;
+          jobIndustry?: string[];
+          pubDate?: string;
+          salaryMin?: number;
+          salaryMax?: number;
+          salaryCurrency?: string;
+        }>;
+      };
+      const items = (data.jobs || []).slice(0, 15);
+      sourcesHit.push(`Jobicy (${items.length})`);
+      for (const j of items) {
+        const salary =
+          j.salaryMin && j.salaryMax
+            ? `${j.salaryMin}-${j.salaryMax} ${j.salaryCurrency || 'USD'}`
+            : 'Remote Market';
+        liveJobs.push({
+          id: `jobicy-${j.id}`,
+          title: j.jobTitle,
+          company: j.companyName,
+          location: j.jobGeo || 'Worldwide Remote',
+          jobType: 'Full-time',
+          workplace: 'Remote',
+          level: (j.jobLevel || '').toLowerCase().includes('senior')
+            ? 'Senior'
+            : (j.jobLevel || '').toLowerCase().includes('junior')
+            ? 'Entry / Fresher'
+            : 'Mid-Level',
+          postedAt: j.pubDate ? j.pubDate.slice(0, 10) : 'Recent',
+          source: 'Jobicy',
+          url: j.url,
+          skills: (j.jobIndustry && j.jobIndustry.length > 0 ? j.jobIndustry : ['Remote', 'Tech']).slice(0, 5),
+          salary,
+          experienceYears: '0–3 yrs',
+          description: (j.jobExcerpt || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 260)
+        });
+      }
+    }
+  } catch {
     // Non-fatal: fall back cleanly
   }
 
-  const merged = [...liveJobs, ...INITIAL_VERIFIED_JOBS_FEED];
+  const seen = new Set<string>();
+  const merged = [...liveJobs, ...INITIAL_VERIFIED_JOBS_FEED].filter((item) => {
+    const key = `${item.title.toLowerCase()}::${item.company.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
   const payload = {
     jobs: merged,
     liveFetchedCount: liveJobs.length,
     syncedAt: new Date().toISOString(),
-    sourceSummary: sourcesHit.length > 0 ? `${sourcesHit.join(' + ')} + India Portal Seed` : 'Local Verified Catalog (Offline)'
+    syncSlot,
+    sourceSummary: sourcesHit.length > 0 ? `${sourcesHit.join(' + ')} + India Seed` : 'Local Verified Catalog (Offline)'
   };
 
   setCachedResult('job_sync', cacheKey, payload, JOB_SYNC_CACHE_TTL_MS);

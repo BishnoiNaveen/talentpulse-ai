@@ -50,10 +50,12 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     fromCache: boolean;
     sourceSummary: string;
     syncedAt: string;
+    syncSlot: string;
   } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [applyBanner, setApplyBanner] = useState<string | null>(null);
 
   // New saved answer form
   const [newQ, setNewQ] = useState('');
@@ -72,7 +74,8 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     setSyncMeta({
       fromCache: res.fromCache,
       sourceSummary: res.sourceSummary,
-      syncedAt: res.syncedAt
+      syncedAt: res.syncedAt,
+      syncSlot: res.syncSlot
     });
     setSyncing(false);
   };
@@ -85,12 +88,22 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
   const filteredJobs = filterJobsDeterministic(listings, filters);
 
   const trackJob = (listing: SyncedJobListing, status: JobTarget['status']) => {
-    const alreadyExists = jobs.some(
+    const today = new Date().toISOString().slice(0, 10);
+    const existingIdx = jobs.findIndex(
       (j) =>
         j.title.toLowerCase() === listing.title.toLowerCase() &&
         j.company.toLowerCase() === listing.company.toLowerCase()
     );
-    if (alreadyExists) return;
+    if (existingIdx !== -1) {
+      if (status === 'Applied' && jobs[existingIdx].status !== 'Applied') {
+        setJobs((prev) =>
+          prev.map((j, idx) =>
+            idx === existingIdx ? { ...j, status: 'Applied', dateUpdated: today } : j
+          )
+        );
+      }
+      return;
+    }
 
     const mappedChannel: JobTarget['channel'] =
       listing.source === 'Naukri'
@@ -109,8 +122,8 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
       salary: listing.salary,
       channel: mappedChannel,
       status,
-      dateAdded: new Date().toISOString().slice(0, 10),
-      dateUpdated: new Date().toISOString().slice(0, 10),
+      dateAdded: today,
+      dateUpdated: today,
       notes: `Synced from ${listing.source} (${listing.workplace})`
     };
 
@@ -119,6 +132,7 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
 
   const handleApplyOne = (listing: SyncedJobListing) => {
     trackJob(listing, 'Applied');
+    setApplyBanner(`Applied & tracked in Job Tracker: ${listing.title} (${listing.company})`);
     if (listing.url && listing.url.startsWith('http')) {
       window.open(listing.url, '_blank', 'noopener,noreferrer');
     }
@@ -268,6 +282,7 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                 <option value="All">Job site: All</option>
                 <option value="Remotive">Remotive</option>
                 <option value="Arbeitnow">Arbeitnow</option>
+                <option value="Jobicy">Jobicy</option>
                 <option value="LinkedIn">LinkedIn</option>
                 <option value="Naukri">Naukri</option>
                 <option value="IIMJobs">IIMJobs</option>
@@ -288,13 +303,18 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
       {viewMode === 'search' ? (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-[#5b6b70]">
+            <div className="flex flex-wrap items-center gap-2 text-[#5b6b70]">
               <span className="font-semibold text-[#1a3338]">{filteredJobs.length} openings found</span>
               {syncMeta && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#eef1f1] text-[#3c4d52] font-mono text-[11px]">
-                  <Zap className="w-3 h-3 text-[#0f766e]" />
-                  {syncMeta.fromCache ? 'Cached feed (0 AI tokens)' : syncMeta.sourceSummary}
-                </span>
+                <>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#eef1f1] text-[#3c4d52] font-mono text-[11px]">
+                    <Zap className="w-3 h-3 text-[#0f766e]" />
+                    {syncMeta.fromCache ? `Cached (${syncMeta.syncSlot})` : syncMeta.sourceSummary}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#e3f6ec] text-[#14532d] font-mono text-[11px]">
+                    Auto Sync: 2x/day (AM/PM)
+                  </span>
+                </>
               )}
             </div>
 
@@ -309,6 +329,15 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
               </button>
             )}
           </div>
+
+          {applyBanner && (
+            <div className="p-3 rounded-xl bg-[#e3f6ec] border border-[#d3f3df] text-xs text-[#14532d] flex items-center justify-between">
+              <span className="font-medium">{applyBanner}</span>
+              <button type="button" onClick={() => setApplyBanner(null)} className="underline text-[11px]">
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="space-y-3">
             {filteredJobs.map((job) => {
