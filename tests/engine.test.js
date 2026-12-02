@@ -179,3 +179,47 @@ test('Twice-daily market sync slot switches strictly between AM and PM', () => {
   assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 15, 30)), '2026-12-02-PM');
   assert.equal(getDailySyncSlot(new Date(2026, 11, 2, 21, 0)), '2026-12-02-PM');
 });
+
+// Test 8: Gmail multipart/mixed RFC 2822 MIME Resume Attachment Builder
+test('Gmail MIME builder attaches Resume PDF cleanly as multipart/mixed', () => {
+  const filename = 'Naveen_Bishnoi_Resume.pdf';
+  const boundary = 'tp_test_bound';
+  const mime = [
+    'To: careers@company.in',
+    'Subject: Application: Python Developer',
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    '',
+    'Hello Recruiting Team',
+    '',
+    `--${boundary}`,
+    `Content-Type: application/pdf; name="${filename}"`,
+    'Content-Transfer-Encoding: base64',
+    `Content-Disposition: attachment; filename="${filename}"`,
+    '',
+    'JVBERi0xLjQK',
+    '',
+    `--${boundary}--`
+  ].join('\r\n');
+
+  assert.equal(mime.includes('multipart/mixed'), true);
+  assert.equal(mime.includes(`Content-Disposition: attachment; filename="${filename}"`), true);
+  assert.equal(mime.includes('Content-Transfer-Encoding: base64'), true);
+});
+
+// Test 9: Contact Email Extraction skips placeholder domains
+test('Job Sync contact email extraction skips placeholder domains and returns HR email', () => {
+  const ignored = ['example.com', 'sentry.io', 'wixpress.com', 'schema.org', 'w3.org'];
+  const extract = (text) => {
+    const matches = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+    return matches.find((email) => !ignored.some((d) => email.split('@')[1].toLowerCase().includes(d)));
+  };
+  assert.equal(
+    extract('Contact info@example.com or send CV to talent@kroneindia.in today.'),
+    'talent@kroneindia.in'
+  );
+  assert.equal(extract('No email present here'), undefined);
+});

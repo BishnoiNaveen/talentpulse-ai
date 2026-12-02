@@ -196,18 +196,61 @@ function encodeBase64UrlUtf8(raw: string): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function sendEmailViaGmailApi(
-  accessToken: string,
-  params: { to: string; subject: string; body: string }
-): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const rfc2822 = [
+export interface GmailAttachmentInput {
+  filename: string;
+  mimeType: string;
+  base64Data: string;
+}
+
+export function buildRfc2822Email(params: {
+  to: string;
+  subject: string;
+  body: string;
+  attachment?: GmailAttachmentInput | null;
+}): string {
+  if (!params.attachment?.base64Data) {
+    return [
+      `To: ${params.to}`,
+      `Subject: ${params.subject}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'MIME-Version: 1.0',
+      '',
+      params.body
+    ].join('\r\n');
+  }
+
+  const boundary = `tp_bound_${Date.now().toString(36)}`;
+  const cleanName = params.attachment.filename.replace(/[\r\n"]/g, '_');
+  const wrappedB64 = params.attachment.base64Data.replace(/(.{76})/g, '$1\r\n');
+
+  return [
     `To: ${params.to}`,
     `Subject: ${params.subject}`,
-    'Content-Type: text/plain; charset="UTF-8"',
     'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
     '',
-    params.body
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 7bit',
+    '',
+    params.body,
+    '',
+    `--${boundary}`,
+    `Content-Type: ${params.attachment.mimeType || 'application/pdf'}; name="${cleanName}"`,
+    'Content-Transfer-Encoding: base64',
+    `Content-Disposition: attachment; filename="${cleanName}"`,
+    '',
+    wrappedB64,
+    '',
+    `--${boundary}--`
   ].join('\r\n');
+}
+
+export async function sendEmailViaGmailApi(
+  accessToken: string,
+  params: { to: string; subject: string; body: string; attachment?: GmailAttachmentInput | null }
+): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+  const rfc2822 = buildRfc2822Email(params);
 
   const raw = encodeBase64UrlUtf8(rfc2822);
   const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

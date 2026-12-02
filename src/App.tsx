@@ -30,7 +30,9 @@ import {
   loadGitHubPat,
   saveGitHubPat,
   loadSavedAnswers,
-  saveSavedAnswers
+  saveSavedAnswers,
+  loadUploadedResume,
+  saveUploadedResume
 } from './lib/storage';
 import { calculateAtsScore } from './lib/atsEngine';
 import { GitHubDatabaseAdapter, type GitHubDbConfig } from './lib/githubDatabase';
@@ -47,7 +49,8 @@ import type {
   JobTarget,
   CandidateApplication,
   SavedScreeningAnswer,
-  ResumeTemplateId
+  ResumeTemplateId,
+  UploadedResumeFile
 } from './types';
 
 function bootstrapCredentialsFromHash(): boolean {
@@ -108,6 +111,7 @@ export default function App() {
   const [cacheSavedCalls, setCacheSavedCalls] = useState<number>(() => getCacheStats().savedApiCalls);
   const [gmailClientId, setGmailClientId] = useState<string>(loadGmailClientId);
   const [gmailSession, setGmailSession] = useState<GmailSession | null>(loadGmailSession);
+  const [uploadedResume, setUploadedResume] = useState<UploadedResumeFile | null>(loadUploadedResume);
   const isFirstRender = useRef(true);
 
   useEffect(() => {
@@ -158,6 +162,10 @@ export default function App() {
   useEffect(() => {
     saveGmailSession(gmailSession);
   }, [gmailSession]);
+
+  useEffect(() => {
+    saveUploadedResume(uploadedResume);
+  }, [uploadedResume]);
 
   // Periodically refresh cache telemetry indicator when switching tabs
   useEffect(() => {
@@ -387,7 +395,13 @@ export default function App() {
 
           {/* 3. PROFILE */}
           {activeTab === 'profile' && (
-            <ProfilePage profile={profile} setProfile={setProfile} onNavigate={setActiveTab} />
+            <ProfilePage
+              profile={profile}
+              setProfile={setProfile}
+              onNavigate={setActiveTab}
+              uploadedResume={uploadedResume}
+              setUploadedResume={setUploadedResume}
+            />
           )}
 
           {/* 4. NAUKRI SUGGESTIONS */}
@@ -422,10 +436,18 @@ export default function App() {
           {activeTab === 'auto-apply' && (
             <AutoApplyPage
               initialQuery={autoApplySearchQuery}
+              profile={profile}
+              geminiKey={geminiKey}
               jobs={jobs}
               setJobs={setJobs}
               savedAnswers={savedAnswers}
               setSavedAnswers={setSavedAnswers}
+              gmailClientId={gmailClientId}
+              setGmailClientId={setGmailClientId}
+              gmailSession={gmailSession}
+              setGmailSession={setGmailSession}
+              uploadedResume={uploadedResume}
+              setUploadedResume={setUploadedResume}
             />
           )}
 
@@ -442,6 +464,7 @@ export default function App() {
               gmailClientId={gmailClientId}
               gmailSession={gmailSession}
               setGmailSession={setGmailSession}
+              uploadedResume={uploadedResume}
               onOpenSettings={() => setActiveTab('settings')}
             />
           )}

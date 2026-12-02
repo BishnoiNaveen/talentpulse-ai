@@ -11,15 +11,19 @@ import {
   GitBranch,
   ExternalLink,
   RefreshCw,
-  FolderGit2
+  FolderGit2,
+  Upload,
+  FileText
 } from 'lucide-react';
-import type { CandidateProfile } from '../../types';
+import type { CandidateProfile, UploadedResumeFile } from '../../types';
 import { getCachedResult, setCachedResult } from '../../lib/aiCache';
 
 interface ProfilePageProps {
   profile: CandidateProfile;
   setProfile: React.Dispatch<React.SetStateAction<CandidateProfile>>;
   onNavigate: (tab: string) => void;
+  uploadedResume?: UploadedResumeFile | null;
+  setUploadedResume?: React.Dispatch<React.SetStateAction<UploadedResumeFile | null>>;
 }
 
 interface GitHubSummary {
@@ -31,10 +35,37 @@ interface GitHubSummary {
   repos: Array<{ name: string; htmlUrl: string; language?: string; description?: string }>;
 }
 
-export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, setProfile, onNavigate }) => {
+export const ProfilePage: React.FC<ProfilePageProps> = ({
+  profile,
+  setProfile,
+  onNavigate,
+  uploadedResume,
+  setUploadedResume
+}) => {
   const [savedNotice, setSavedNotice] = useState(false);
   const [ghSummary, setGhSummary] = useState<GitHubSummary | null>(null);
   const [ghLoading, setGhLoading] = useState(false);
+
+  const handleResumeFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !setUploadedResume) return;
+    if (file.size > 2 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      setUploadedResume({
+        name: file.name,
+        mimeType: file.type || 'application/pdf',
+        sizeBytes: file.size,
+        base64Data,
+        uploadedAt: new Date().toISOString()
+      });
+      triggerSave();
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   const extractGitHubUsername = (urlOrHandle: string) => {
     const cleaned = urlOrHandle.trim().replace(/\/+$/, '');
@@ -137,6 +168,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, setProfile, o
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#e3e7e7] text-xs font-medium text-[#1a3338] hover:bg-[#f4f6f6] cursor-pointer">
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.txt"
+              onChange={handleResumeFileChange}
+              className="hidden"
+            />
+            {uploadedResume ? <FileText className="w-3.5 h-3.5 text-[#0f766e]" /> : <Upload className="w-3.5 h-3.5" />}
+            <span>{uploadedResume ? uploadedResume.name : 'Upload Resume PDF'}</span>
+          </label>
           <button
             type="button"
             onClick={exportProfileJson}

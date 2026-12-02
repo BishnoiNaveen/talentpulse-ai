@@ -25,6 +25,17 @@ export interface JobSearchFilters {
   exclude: string;
 }
 
+const IGNORED_EMAIL_DOMAINS = ['example.com', 'sentry.io', 'wixpress.com', 'schema.org', 'w3.org'];
+
+export function extractContactEmail(text?: string): string | undefined {
+  if (!text) return undefined;
+  const matches = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+  return matches.find((email) => {
+    const domain = email.split('@')[1]?.toLowerCase() || '';
+    return !IGNORED_EMAIL_DOMAINS.some((d) => domain.includes(d));
+  });
+}
+
 export const INITIAL_VERIFIED_JOBS_FEED: SyncedJobListing[] = [
   {
     id: 'nh-seed-1',
@@ -178,6 +189,7 @@ export async function syncLiveJobsFeed(
           postedAt: j.publication_date ? j.publication_date.slice(0, 10) : 'Recent',
           source: 'Remotive',
           url: j.url,
+          contactEmail: extractContactEmail(j.description),
           skills: (j.tags && j.tags.length > 0 ? j.tags : ['Python', 'SQL', 'API']).slice(0, 5),
           salary: j.salary || 'Not disclosed',
           experienceYears: '1–3 yrs',
@@ -232,6 +244,7 @@ export async function syncLiveJobsFeed(
           postedAt: j.created_at ? new Date(j.created_at * 1000).toISOString().slice(0, 10) : 'Recent',
           source: 'Arbeitnow',
           url: j.url,
+          contactEmail: extractContactEmail(j.description),
           skills: (j.tags && j.tags.length > 0 ? j.tags : ['Engineering', 'Software']).slice(0, 5),
           salary: 'Not listed',
           experienceYears: '0–3 yrs',
@@ -285,6 +298,7 @@ export async function syncLiveJobsFeed(
           postedAt: j.pubDate ? j.pubDate.slice(0, 10) : 'Recent',
           source: 'Jobicy',
           url: j.url,
+          contactEmail: extractContactEmail(j.jobExcerpt),
           skills: (j.jobIndustry && j.jobIndustry.length > 0 ? j.jobIndustry : ['Remote', 'Tech']).slice(0, 5),
           salary,
           experienceYears: '0–3 yrs',

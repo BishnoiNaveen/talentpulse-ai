@@ -149,6 +149,14 @@ export interface SavedScreeningAnswer {
   category: 'Compensation' | 'Notice Period' | 'Work Authorization' | 'Technical' | 'Links';
 }
 
+export interface UploadedResumeFile {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  base64Data: string;
+  uploadedAt: string;
+}
+
 export interface SyncedJobListing {
   id: string;
   title: string;
@@ -160,6 +168,7 @@ export interface SyncedJobListing {
   postedAt: string;
   source: 'Remotive' | 'Arbeitnow' | 'Jobicy' | 'LinkedIn' | 'Naukri' | 'IIMJobs' | 'Company Portal';
   url: string;
+  contactEmail?: string;
   skills: string[];
   salary?: string;
   description: string;

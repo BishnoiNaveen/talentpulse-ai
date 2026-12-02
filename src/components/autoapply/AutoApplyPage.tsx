@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Search,
   RefreshCw,
@@ -10,30 +10,71 @@ import {
   Check,
   Plus,
   Trash2,
-  Send
+  Send,
+  Upload,
+  FileText,
+  Mail,
+  CheckSquare,
+  Square
 } from 'lucide-react';
-import type { JobTarget, SavedScreeningAnswer, SyncedJobListing } from '../../types';
+import type {
+  CandidateProfile,
+  JobTarget,
+  SavedScreeningAnswer,
+  SyncedJobListing,
+  UploadedResumeFile
+} from '../../types';
 import {
   syncLiveJobsFeed,
   filterJobsDeterministic,
   INITIAL_VERIFIED_JOBS_FEED,
   type JobSearchFilters
 } from '../../lib/jobSyncEngine';
+import {
+  connectGmailOneClick,
+  sendEmailViaGmailApi,
+  type GmailSession
+} from '../../lib/gmailSync';
+import { generateOutreachWithAi } from '../../lib/outreachTemplates';
 
 interface AutoApplyPageProps {
   initialQuery?: string;
+  profile: CandidateProfile;
+  geminiKey: string;
   jobs: JobTarget[];
   setJobs: React.Dispatch<React.SetStateAction<JobTarget[]>>;
   savedAnswers: SavedScreeningAnswer[];
   setSavedAnswers: React.Dispatch<React.SetStateAction<SavedScreeningAnswer[]>>;
+  gmailClientId: string;
+  setGmailClientId: (id: string) => void;
+  gmailSession: GmailSession | null;
+  setGmailSession: React.Dispatch<React.SetStateAction<GmailSession | null>>;
+  uploadedResume: UploadedResumeFile | null;
+  setUploadedResume: React.Dispatch<React.SetStateAction<UploadedResumeFile | null>>;
+}
+
+interface BatchQueueItem {
+  job: SyncedJobListing;
+  hrEmail?: string;
+  pitch: string;
+  status: 'sent-gmail' | 'queued-portal' | 'applied-portal' | 'error';
+  detail: string;
 }
 
 export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
   initialQuery = '',
+  profile,
+  geminiKey,
   jobs,
   setJobs,
   savedAnswers,
-  setSavedAnswers
+  setSavedAnswers,
+  gmailClientId,
+  setGmailClientId,
+  gmailSession,
+  setGmailSession,
+  uploadedResume,
+  setUploadedResume
 }) => {
   const [viewMode, setViewMode] = useState<'search' | 'answers'>('search');
   const [filters, setFilters] = useState<JobSearchFilters>({
@@ -56,6 +97,18 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [applyBanner, setApplyBanner] = useState<string | null>(null);
+  const [hrEmails, setHrEmails] = useState<Record<string, string>>({});
+
+  // Resume upload & Gmail setup controls
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [showGmailSetup, setShowGmailSetup] = useState(false);
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [gmailNotice, setGmailNotice] = useState<string | null>(null);
+
+  // Batch Auto Apply Runner
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
 
   // New saved answer form
   const [newQ, setNewQ] = useState('');
@@ -87,7 +140,64 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
 
   const filteredJobs = filterJobsDeterministic(listings, filters);
 
-  const trackJob = (listing: SyncedJobListing, status: JobTarget['status']) => {
+  const allFilteredSelected =
+    filteredJobs.length > 0 && filteredJobs.every((job) => selectedIds.includes(job.id));
+
+  const handleToggleSelectAll = () => {
+    if (allFilteredSelected) {
+      const filteredSet = new Set(filteredJobs.map((j) => j.id));
+      setSelectedIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+    } else {
+      const merged = new Set([...selectedIds, ...filteredJobs.map((j) => j.id)]);
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const handleResumeUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setResumeError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setResumeError('Keep resume file under 2 MB so it fits browser storage.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      setUploadedResume({
+        name: file.name,
+        mimeType: file.type || 'application/pdf',
+        sizeBytes: file.size,
+        base64Data,
+        uploadedAt: new Date().toISOString()
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleConnectGmail = async () => {
+    if (!gmailClientId.trim()) {
+      setShowGmailSetup(true);
+      setGmailNotice('Paste your Google OAuth Web Client ID below to link Gmail.');
+      return;
+    }
+    setGmailBusy(true);
+    setGmailNotice(null);
+    try {
+      const session = await connectGmailOneClick(gmailClientId);
+      setGmailSession(session);
+      setShowGmailSetup(false);
+      setGmailNotice(`Linked ${session.emailAddress} for automated Gmail + resume dispatch.`);
+    } catch (err) {
+      setGmailNotice(err instanceof Error ? err.message : 'Google sign-in failed.');
+    } finally {
+      setGmailBusy(false);
+    }
+  };
+
+  const trackJob = (listing: SyncedJobListing, status: JobTarget['status'], extraNote?: string) => {
     const today = new Date().toISOString().slice(0, 10);
     const existingIdx = jobs.findIndex(
       (j) =>
@@ -98,7 +208,9 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
       if (status === 'Applied' && jobs[existingIdx].status !== 'Applied') {
         setJobs((prev) =>
           prev.map((j, idx) =>
-            idx === existingIdx ? { ...j, status: 'Applied', dateUpdated: today } : j
+            idx === existingIdx
+              ? { ...j, status: 'Applied', dateUpdated: today, notes: extraNote || j.notes }
+              : j
           )
         );
       }
@@ -120,11 +232,12 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
       description: listing.description,
       url: listing.url,
       salary: listing.salary,
+      contactEmail: hrEmails[listing.id] || listing.contactEmail,
       channel: mappedChannel,
       status,
       dateAdded: today,
       dateUpdated: today,
-      notes: `Synced from ${listing.source} (${listing.workplace})`
+      notes: extraNote || `Synced from ${listing.source} (${listing.workplace})`
     };
 
     setJobs((prev) => [entry, ...prev]);
@@ -138,10 +251,117 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
     }
   };
 
+  const handleBatchAutoApply = async () => {
+    const picked = listings.filter((l) => selectedIds.includes(l.id));
+    if (picked.length === 0) return;
+
+    setBatchRunning(true);
+    setApplyBanner(null);
+    const results: BatchQueueItem[] = [];
+
+    for (const job of picked) {
+      const targetEmail = (hrEmails[job.id] ?? job.contactEmail ?? '').trim();
+      const outreach = await generateOutreachWithAi({
+        candidateName: profile.fullName,
+        candidateTitle: profile.headline,
+        candidateExperienceSummary: 'Python automation, SQL pipelines, and telematics APIs at KRONE Agriculture India',
+        targetCompany: job.company,
+        targetRole: job.title,
+        recipientName: 'Hiring Team',
+        recipientDesignation: 'Recruiting Team',
+        keyMetricOrAchievement:
+          'automated telemetry pipelines processing 320+ assets and cut billing sync latency by 40%',
+        framework: 'Direct Value Hook',
+        geminiKey
+      });
+
+      if (targetEmail && gmailSession) {
+        const res = await sendEmailViaGmailApi(gmailSession.accessToken, {
+          to: targetEmail,
+          subject: outreach.subject || `Application: ${job.title} - ${profile.fullName}`,
+          body: outreach.body,
+          attachment: uploadedResume
+            ? {
+                filename: uploadedResume.name,
+                mimeType: uploadedResume.mimeType,
+                base64Data: uploadedResume.base64Data
+              }
+            : null
+        });
+
+        if (res.ok) {
+          trackJob(
+            job,
+            'Applied',
+            `Auto-sent via Gmail (${gmailSession.emailAddress}) to ${targetEmail}${
+              uploadedResume ? ` with ${uploadedResume.name}` : ''
+            } [msg:${res.messageId || 'ok'}]`
+          );
+          results.push({
+            job,
+            hrEmail: targetEmail,
+            pitch: outreach.body,
+            status: 'sent-gmail',
+            detail: `Sent via Gmail API${uploadedResume ? ` + ${uploadedResume.name}` : ''} (${res.messageId || 'ok'})`
+          });
+        } else {
+          results.push({
+            job,
+            hrEmail: targetEmail,
+            pitch: outreach.body,
+            status: 'error',
+            detail: `Gmail send error: ${res.error || 'failed'}`
+          });
+        }
+      } else {
+        trackJob(job, 'Tailored', `Prepared tailored pitch via TalentPulse Auto Apply`);
+        results.push({
+          job,
+          hrEmail: targetEmail || undefined,
+          pitch: outreach.body,
+          status: 'queued-portal',
+          detail: targetEmail
+            ? 'Email ready — link Gmail above to auto-send or use Gmail Compose'
+            : 'External portal — pitch prepared & copied on click'
+        });
+      }
+    }
+
+    setBatchQueue(results);
+    setSelectedIds([]);
+    setBatchRunning(false);
+    const sentCount = results.filter((r) => r.status === 'sent-gmail').length;
+    const queuedCount = results.filter((r) => r.status === 'queued-portal').length;
+    setApplyBanner(
+      `Batch run finished: ${sentCount} auto-sent via Gmail API, ${queuedCount} prepared in your Ready-to-Submit Queue.`
+    );
+  };
+
+  const handleOpenAndMarkApplied = (item: BatchQueueItem) => {
+    navigator.clipboard?.writeText(item.pitch).catch(() => {});
+    trackJob(item.job, 'Applied', `Submitted via portal queue with prepared pitch`);
+    setBatchQueue((prev) =>
+      prev.map((q) =>
+        q.job.id === item.job.id ? { ...q, status: 'applied-portal', detail: 'Opened & marked Applied' } : q
+      )
+    );
+    if (item.hrEmail) {
+      const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+        item.hrEmail
+      )}&su=${encodeURIComponent(`Application: ${item.job.title} - ${profile.fullName}`)}&body=${encodeURIComponent(
+        item.pitch
+      )}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (item.job.url && item.job.url.startsWith('http')) {
+      window.open(item.job.url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleBatchQueueSelected = () => {
     const picked = listings.filter((l) => selectedIds.includes(l.id));
     picked.forEach((l) => trackJob(l, 'Identified'));
     setSelectedIds([]);
+    setApplyBanner(`Bookmarked ${picked.length} selected openings into Job Tracker.`);
   };
 
   const toggleSelect = (id: string) => {
@@ -182,7 +402,7 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
             Find the job. Auto Apply does the rest.
           </h1>
           <p className="text-[14px] text-[#5b6b70]">
-            Sync live openings from open remote boards & Indian portals without burning AI tokens. Filter instantly, reuse Saved Screening Answers, and track applications.
+            Sync live openings twice daily (Morning &amp; Evening), attach your Resume PDF, link Gmail for direct email apply, or run your portal queue.
           </p>
         </div>
 
@@ -197,7 +417,7 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                 : 'bg-white text-[#3c4d52] border border-[#e3e7e7]'
             }`}
           >
-            Live Job Sync & Search
+            Live Job Sync &amp; Search
           </button>
           <button
             type="button"
@@ -233,6 +453,104 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                 <span>{syncing ? 'Syncing...' : 'Sync Jobs'}</span>
               </button>
             </div>
+
+            {/* Compact Resume Upload & Gmail Link Readiness Strip */}
+            <div className="bg-white/95 rounded-2xl border border-[#e3e7e7] p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-left">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.txt"
+                  onChange={handleResumeUpload}
+                  aria-label="Upload Resume File"
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f6f6] hover:bg-[#eaeded] border border-[#e3e7e7] text-[#1a3338] font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#0f766e]" />
+                  <span>{uploadedResume ? 'Replace Resume' : 'Upload Resume PDF'}</span>
+                </button>
+                {uploadedResume ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#e3f6ec] text-[#14532d] font-medium">
+                    <FileText className="w-3 h-3" />
+                    {uploadedResume.name} ({Math.max(1, Math.round(uploadedResume.sizeBytes / 1024))} KB)
+                    <button
+                      type="button"
+                      onClick={() => setUploadedResume(null)}
+                      aria-label="Remove uploaded resume"
+                      className="ml-1 text-[#8a1c13] hover:underline"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : (
+                  <span className="text-[#8a979b]">No PDF uploaded yet (max 2 MB)</span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {gmailSession ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e3f6ec] text-[#14532d] font-medium">
+                    <Mail className="w-3.5 h-3.5" />
+                    Gmail Linked: {gmailSession.emailAddress}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={gmailBusy}
+                    onClick={handleConnectGmail}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eef3fb] hover:bg-[#dce8fb] text-[#1e4f8a] font-medium"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>{gmailBusy ? 'Connecting...' : 'Link Gmail (0029bishnoinaveen)'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {resumeError && (
+              <div className="text-xs text-[#8a1c13] bg-[#fcdcd8] rounded-xl px-3 py-2 text-left">
+                {resumeError}
+              </div>
+            )}
+
+            {showGmailSetup && !gmailSession && (
+              <div className="bg-white rounded-2xl border border-[#e3e7e7] p-3 text-left text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#1a3338]">
+                    Google OAuth Web Client ID (Origin: {typeof window !== 'undefined' ? window.location.origin : ''})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGmailSetup(false)}
+                    className="text-[#8a979b] hover:text-[#1a3338]"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={gmailClientId}
+                    onChange={(e) => setGmailClientId(e.target.value)}
+                    placeholder="1234567890-abc...apps.googleusercontent.com"
+                    className="flex-1 rounded-lg border border-[#e3e7e7] bg-[#f4f6f6]/50 px-3 py-1.5 text-[#0a1217] font-mono"
+                  />
+                  <button
+                    type="button"
+                    disabled={gmailBusy}
+                    onClick={handleConnectGmail}
+                    className="px-4 py-1.5 rounded-full bg-[#1a3338] text-white font-medium shrink-0"
+                  >
+                    {gmailBusy ? 'Linking...' : 'Connect 1-Click'}
+                  </button>
+                </div>
+                {gmailNotice && <div className="text-[11px] text-[#8a1c13]">{gmailNotice}</div>}
+              </div>
+            )}
 
             {/* Filter Pills matching NextHire */}
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -302,8 +620,22 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
 
       {viewMode === 'search' ? (
         <section className="space-y-4">
+          {/* Top Selection + Batch Auto Apply Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-[#5b6b70]">
+              <button
+                type="button"
+                onClick={handleToggleSelectAll}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#e3e7e7] hover:bg-[#f4f6f6] text-[#1a3338] font-medium"
+              >
+                {allFilteredSelected ? (
+                  <CheckSquare className="w-3.5 h-3.5 text-[#0f766e]" />
+                ) : (
+                  <Square className="w-3.5 h-3.5" />
+                )}
+                <span>{allFilteredSelected ? 'Deselect All' : `Select All (${filteredJobs.length})`}</span>
+              </button>
+
               <span className="font-semibold text-[#1a3338]">{filteredJobs.length} openings found</span>
               {syncMeta && (
                 <>
@@ -319,14 +651,24 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
             </div>
 
             {selectedIds.length > 0 && (
-              <button
-                type="button"
-                onClick={handleBatchQueueSelected}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1a3338] text-white font-medium"
-              >
-                <Send className="w-3.5 h-3.5 text-[#0fddcc]" />
-                <span>Queue {selectedIds.length} Selected to Job Tracker</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBatchQueueSelected}
+                  className="px-3.5 py-1.5 rounded-full border border-[#e3e7e7] bg-white hover:bg-[#f4f6f6] text-[#1a3338] font-medium"
+                >
+                  Bookmark ({selectedIds.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={batchRunning}
+                  onClick={handleBatchAutoApply}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1a3338] hover:bg-[#244148] text-white font-medium"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#0fddcc]" />
+                  <span>{batchRunning ? 'Running Batch...' : `Auto Apply Selected (${selectedIds.length})`}</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -339,9 +681,59 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
             </div>
           )}
 
+          {/* Batch Auto Apply Execution Queue */}
+          {batchQueue.length > 0 && (
+            <div className="bg-white rounded-2xl border border-[#e3e7e7] p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-[#eef1f1] pb-2">
+                <span className="font-semibold text-[#1a3338]">
+                  Auto Apply Batch Queue ({batchQueue.length} roles prepared)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBatchQueue([])}
+                  className="text-[11px] text-[#8a979b] hover:text-[#1a3338]"
+                >
+                  Clear Queue
+                </button>
+              </div>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {batchQueue.map((item) => (
+                  <div
+                    key={item.job.id}
+                    className="p-3 rounded-xl bg-[#f4f6f6] border border-[#e3e7e7] flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#1a3338]">
+                        {item.job.title} · {item.job.company}
+                      </div>
+                      <div className="text-[11px] text-[#5b6b70]">{item.detail}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {item.status === 'sent-gmail' || item.status === 'applied-portal' ? (
+                        <span className="px-2.5 py-1 rounded-full bg-[#d3f3df] text-[#14532d] font-medium">
+                          Applied
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAndMarkApplied(item)}
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#1a3338] text-white font-medium hover:bg-[#244148]"
+                        >
+                          <span>{item.hrEmail ? 'Send in Gmail & Mark Applied' : 'Copy Pitch, Open & Mark Applied'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-3">
             {filteredJobs.map((job) => {
               const tracked = isTracked(job);
+              const effectiveEmail = hrEmails[job.id] ?? job.contactEmail ?? '';
               return (
                 <div
                   key={job.id}
@@ -372,12 +764,20 @@ export const AutoApplyPage: React.FC<AutoApplyPageProps> = ({
                         <span className="font-medium text-[#0a1217]">{job.company}</span> · {job.location} · {job.postedAt} · {job.salary || 'Salary not listed'}
                       </div>
                       <p className="text-xs text-[#5b6b70] line-clamp-2 max-w-2xl">{job.description}</p>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         {job.skills.map((s) => (
                           <span key={s} className="px-2 py-0.5 rounded-full bg-[#f4f6f6] text-[#3c4d52] text-[11px]">
                             {s}
                           </span>
                         ))}
+                        <input
+                          type="email"
+                          aria-label={`Recruiter email for ${job.title}`}
+                          value={effectiveEmail}
+                          onChange={(e) => setHrEmails((prev) => ({ ...prev, [job.id]: e.target.value }))}
+                          placeholder="hr@company.com (optional direct email)"
+                          className="ml-1 px-2.5 py-0.5 rounded-full border border-[#e3e7e7] bg-[#f4f6f6]/50 text-[11px] text-[#1a3338] placeholder:text-[#8a979b] w-52 focus:outline-none"
+                        />
                       </div>
                     </div>
                   </div>

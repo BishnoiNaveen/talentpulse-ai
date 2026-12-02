@@ -1,4 +1,10 @@
-import type { CandidateProfile, JobTarget, CandidateApplication, SavedScreeningAnswer } from '../types';
+import type {
+  CandidateProfile,
+  JobTarget,
+  CandidateApplication,
+  SavedScreeningAnswer,
+  UploadedResumeFile
+} from '../types';
 import { DEFAULT_GITHUB_DB_CONFIG, type GitHubDbConfig } from './githubDatabase';
 
 export const INITIAL_CANDIDATE_PROFILE: CandidateProfile = {
@@ -309,5 +315,30 @@ export function saveSavedAnswers(items: SavedScreeningAnswer[]): void {
     localStorage.setItem(SAVED_ANSWERS_KEY, JSON.stringify(items));
   } catch (err) {
     console.error('Error saving screening answers', err);
+  }
+}
+
+const UPLOADED_RESUME_KEY = 'talentpulse_uploaded_resume';
+
+export function loadUploadedResume(): UploadedResumeFile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(UPLOADED_RESUME_KEY);
+    return raw ? (JSON.parse(raw) as UploadedResumeFile) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveUploadedResume(file: UploadedResumeFile | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!file) {
+      localStorage.removeItem(UPLOADED_RESUME_KEY);
+    } else {
+      localStorage.setItem(UPLOADED_RESUME_KEY, JSON.stringify(file));
+    }
+  } catch (err) {
+    console.error('Error saving uploaded resume', err);
   }
 }

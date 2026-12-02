@@ -7,7 +7,7 @@ import {
   type GmailSession,
   type GmailSyncedMessage
 } from '../../lib/gmailSync';
-import type { CandidateProfile, OutreachDraft } from '../../types';
+import type { CandidateProfile, OutreachDraft, UploadedResumeFile } from '../../types';
 import {
   Mail,
   Send,
@@ -27,6 +27,7 @@ interface ColdEmailGeneratorProps {
   gmailClientId: string;
   gmailSession: GmailSession | null;
   setGmailSession: React.Dispatch<React.SetStateAction<GmailSession | null>>;
+  uploadedResume?: UploadedResumeFile | null;
   onOpenSettings: () => void;
 }
 
@@ -36,6 +37,7 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
   gmailClientId,
   gmailSession,
   setGmailSession,
+  uploadedResume,
   onOpenSettings
 }) => {
   const [targetCompany, setTargetCompany] = useState('Razorpay');
@@ -118,7 +120,14 @@ export const ColdEmailGenerator: React.FC<ColdEmailGeneratorProps> = ({
     const res = await sendEmailViaGmailApi(gmailSession.accessToken, {
       to: recipientEmail.trim(),
       subject: draft.subject || `Application: ${targetRole} - ${profile.fullName}`,
-      body: draft.body
+      body: draft.body,
+      attachment: uploadedResume
+        ? {
+            filename: uploadedResume.name,
+            mimeType: uploadedResume.mimeType,
+            base64Data: uploadedResume.base64Data
+          }
+        : null
     });
     setMailBusy(false);
     setMailNotice(
