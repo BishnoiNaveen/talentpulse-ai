@@ -138,9 +138,10 @@ export async function connectGmailOneClick(clientId: string): Promise<GmailSessi
 
 export async function syncRecruiterEmails(
   accessToken: string,
-  maxResults = 10
-): Promise<GmailSyncedMessage[]> {
-  const q = encodeURIComponent('(interview OR shortlist OR recruiter OR hiring OR application) newer_than:60d');
+  maxResults = 10,
+  customQuery = '(interview OR shortlist OR recruiter OR hiring OR application) newer_than:60d'
+): Promise<Array<GmailSyncedMessage & { extractedCode?: string }>> {
+  const q = encodeURIComponent(customQuery);
   const listRes = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&q=${q}`,
     {
@@ -175,19 +176,34 @@ export async function syncRecruiterEmails(
       const getH = (name: string) =>
         headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
       const subject = getH('Subject') || '(No Subject)';
-      return {
+      const snippet = msgJson.snippet || '';
+      const codeMatch = `${subject} ${snippet}`.match(/\b(?:code|otp|pin|verification)[:\s#-]*([0-9]{4,8})\b/i);
+      const item: GmailSyncedMessage & { extractedCode?: string } = {
         id: msgJson.id,
         threadId: msgJson.threadId,
         from: getH('From') || 'Unknown',
         subject,
         date: getH('Date') || '',
-        snippet: msgJson.snippet || '',
-        isReply: subject.toLowerCase().startsWith('re:')
+        snippet,
+        isReply: subject.toLowerCase().startsWith('re:'),
+        ...(codeMatch?.[1] ? { extractedCode: codeMatch[1] } : {})
       };
+      return item;
     })
   );
 
-  return detailed.filter((x): x is GmailSyncedMessage => x !== null);
+  return detailed.filter((x): x is GmailSyncedMessage & { extractedCode?: string } => x !== null);
+}
+
+export async function syncVerificationAndConfirmationEmails(
+  accessToken: string,
+  maxResults = 12
+) {
+  return syncRecruiterEmails(
+    accessToken,
+    maxResults,
+    '(verification OR OTP OR "verify your" OR "application received" OR "thank you for applying" OR interview OR shortlist OR Wellfound OR Naukri OR Workday OR LinkedIn) newer_than:45d'
+  );
 }
 
 function encodeBase64UrlUtf8(raw: string): string {

@@ -414,3 +414,63 @@ export function saveUploadedResume(file: UploadedResumeFile | null): void {
     console.error('Error saving uploaded resume', err);
   }
 }
+
+const APP_PASSWORD_KEY = 'talentpulse_portal_app_password';
+const PORTAL_ACCOUNTS_KEY = 'talentpulse_portal_accounts';
+
+export interface PortalAccountState {
+  board: string;
+  url: string;
+  email: string;
+  status: 'not-linked' | 'verifying' | 'connected';
+  updatedAt?: string;
+}
+
+export const INITIAL_PORTAL_ACCOUNTS: PortalAccountState[] = [
+  { board: 'Wellfound', url: 'https://wellfound.com/jobs', email: '0029bishnoinaveen@gmail.com', status: 'not-linked' },
+  { board: 'LinkedIn', url: 'https://www.linkedin.com/jobs/', email: '0029bishnoinaveen@gmail.com', status: 'not-linked' },
+  { board: 'Naukri', url: 'https://www.naukri.com/mnjuser/homepage', email: '0029bishnoinaveen@gmail.com', status: 'not-linked' },
+  { board: 'Indeed', url: 'https://in.indeed.com/', email: '0029bishnoinaveen@gmail.com', status: 'not-linked' },
+  { board: 'Workday / Greenhouse', url: 'https://boards.greenhouse.io/', email: '0029bishnoinaveen@gmail.com', status: 'not-linked' }
+];
+
+export function loadApplicationPassword(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(APP_PASSWORD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveApplicationPassword(pwd: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!pwd) {
+      localStorage.removeItem(APP_PASSWORD_KEY);
+    } else {
+      localStorage.setItem(APP_PASSWORD_KEY, pwd);
+    }
+  } catch (err) {
+    console.error('Error saving application password', err);
+  }
+}
+
+export function loadPortalAccounts(): PortalAccountState[] {
+  if (typeof window === 'undefined') return INITIAL_PORTAL_ACCOUNTS;
+  try {
+    const raw = localStorage.getItem(PORTAL_ACCOUNTS_KEY);
+    return raw ? (JSON.parse(raw) as PortalAccountState[]) : INITIAL_PORTAL_ACCOUNTS;
+  } catch {
+    return INITIAL_PORTAL_ACCOUNTS;
+  }
+}
+
+export function savePortalAccounts(accounts: PortalAccountState[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PORTAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch (err) {
+    console.error('Error saving portal accounts', err);
+  }
+}

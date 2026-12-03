@@ -275,3 +275,19 @@ test('ResumeBuilder locks experience/education and AutoApply renders exact statu
   assert.equal(aa.includes('matchJobSkillsDeterministic'), true);
   assert.equal(/\n\s*Tracked\s*\n/.test(aa), false, 'Generic static "Tracked" label must be replaced with exact statuses');
 });
+
+// Test 14: Portal Application Password, Gmail Inbox OTP Sync, Fast Parallel Auto Apply & Clean Dead Code Removal
+test('Shared Application Password, Gmail OTP reader, parallel batch Auto Apply & dead code removal', () => {
+  const aa = fs.readFileSync(path.join(SRC_DIR, 'components', 'autoapply', 'AutoApplyPage.tsx'), 'utf8');
+  const gs = fs.readFileSync(path.join(SRC_DIR, 'lib', 'gmailSync.ts'), 'utf8');
+  const st = fs.readFileSync(path.join(SRC_DIR, 'lib', 'storage.ts'), 'utf8');
+
+  assert.equal(aa.includes('Promise.all('), true, 'Batch Auto Apply must run concurrently instead of slow sequential awaits');
+  assert.equal(aa.includes('Confirm Applied'), true, 'Portal jobs must require real Gmail send or explicit Confirm Applied');
+  assert.equal(aa.includes('Shared Application Password'), true);
+  assert.equal(aa.includes('Gmail Inbox, Confirmations &amp; OTP Codes'), true);
+  assert.equal(gs.includes('syncVerificationAndConfirmationEmails'), true);
+  assert.equal(st.includes('saveApplicationPassword'), true);
+  assert.equal(fs.existsSync(path.join(SRC_DIR, 'lib', 'cloudDatabase.ts')), false, 'Unused cloudDatabase.ts must be deleted');
+  assert.equal(fs.existsSync(path.join(SRC_DIR, 'components', 'recruiter', 'RecruiterPortal.tsx')), false, 'Unused RecruiterPortal.tsx must be deleted');
+});
